@@ -8,6 +8,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -181,21 +182,28 @@ const DiskInfo* findDiskByNumber(int diskNum) {
     return nullptr;
 }
 
-const DiskInfo* identifyDiskByData(const uint8_t* data, size_t size, const std::string& filenameHint) {
-    if (size >= 5000) {
-        std::string tailMd5 = computeMd5Hex(data + (size - 5000), 5000);
-        for (const auto& d : allMissionDisks()) {
-            if (tailMd5 == d.md5Tail5k) return &d;
-        }
-    }
-    std::string sha1 = computeSha1Hex(data, size);
+static bool isCatalogSize(size_t size) {
+    const auto& disks = allMissionDisks();
+    return std::any_of(disks.begin(), disks.end(), [size](const DiskInfo& d) {
+        return size == d.expectedSize;
+    });
+}
+
+DiscoveredDisk matchDisk(size_t size, const std::string& sha1Hex,
+                         const std::string& md5Tail5k, const std::string& path) {
     for (const auto& d : allMissionDisks()) {
-        if (sha1 == d.sha1Hex) return &d;
+        if (size == d.expectedSize && sha1Hex == d.sha1Hex) return {&d, path, true};
     }
-    if (!filenameHint.empty()) {
-        return findDiskBySlugOrFilename(filenameHint);
+    for (const auto& d : allMissionDisks()) {
+        if (md5Tail5k == d.md5Tail5k) return {&d, path, false};
     }
-    return nullptr;
+    return {findDiskBySlugOrFilename(path), path, false};
+}
+
+const DiskInfo* identifyDiskByData(const uint8_t* data, size_t size, const std::string& filenameHint) {
+    const auto sha1 = isCatalogSize(size) ? computeSha1Hex(data, size) : "";
+    const auto tail = size >= 5000 ? computeMd5Hex(data + size - 5000, 5000) : "";
+    return matchDisk(size, sha1, tail, filenameHint).info;
 }
 
 std::vector<DiscoveredDisk> discoverMissionDisks(const std::string& pathOrDir) {
@@ -211,30 +219,25 @@ std::vector<DiscoveredDisk> discoverMissionDisks(const std::string& pathOrDir) {
         if (!f) return;
         std::streamsize sz = f.tellg();
         if (sz < 100000 || sz > 32 * 1024 * 1024) return;
-        std::vector<uint8_t> buf(static_cast<size_t>(sz));
-        f.seekg(0);
-        if (!f.read(reinterpret_cast<char*>(buf.data()), sz)) return;
+        // Only known sizes can match exactly. Otherwise read just the tail for a hint.
+        const bool full = isCatalogSize(sz);
+        const std::streamsize bytes = full ? sz : 5000;
+        std::vector<uint8_t> buf(static_cast<size_t>(bytes));
+        f.seekg(sz - bytes);
+        if (!f.read(reinterpret_cast<char*>(buf.data()), bytes)) return;
 
-        const DiskInfo* info = nullptr;
-        bool exact = false;
-        if (buf.size() >= 5000) {
-            std::string tailMd5 = computeMd5Hex(buf.data() + (buf.size() - 5000), 5000);
-            for (const auto& d : allMissionDisks()) {
-                if (tailMd5 == d.md5Tail5k) {
-                    info = &d;
-                    exact = true;
-                    break;
-                }
+        auto candidate = matchDisk(sz, full ? computeSha1Hex(buf.data(), buf.size()) : "",
+                                   computeMd5Hex(buf.data() + buf.size() - 5000, 5000), fp.string());
+        if (!candidate.info) return;
+        for (auto& existing : found) {
+            if (existing.info != candidate.info) continue;
+            if ((candidate.hashMatched && !existing.hashMatched) ||
+                (candidate.hashMatched == existing.hashMatched && candidate.path < existing.path)) {
+                existing = std::move(candidate);
             }
+            return;
         }
-        if (!info) info = findDiskBySlugOrFilename(fp.string());
-        if (!info) return;
-
-        // Avoid duplicates for the same diskNumber
-        for (const auto& existing : found) {
-            if (existing.info->diskNumber == info->diskNumber) return;
-        }
-        found.push_back({info, fp.string(), exact});
+        found.push_back(std::move(candidate));
     };
 
     if (fs::is_regular_file(p, ec)) {

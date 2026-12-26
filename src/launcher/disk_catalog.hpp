@@ -20,15 +20,18 @@ struct DiskInfo {
 struct DiscoveredDisk {
     const DiskInfo* info = nullptr;
     std::string path;
-    bool hashMatched = false;
+    bool hashMatched = false;  // Catalog size and full-file SHA-1 both agree.
 };
 
 const std::vector<DiskInfo>& allMissionDisks();
 const DiskInfo* findDiskBySlugOrFilename(const std::string& nameOrPath);
 const DiskInfo* findDiskByNumber(int diskNum);
+// Reuse fingerprints from an already loaded movie. Tail and name are hints only.
+DiscoveredDisk matchDisk(size_t size, const std::string& sha1Hex,
+                         const std::string& md5Tail5k, const std::string& path);
 const DiskInfo* identifyDiskByData(const uint8_t* data, size_t size, const std::string& filenameHint = "");
 
-// Discovers any retail Mission Disk executables inside a directory (or accepts a single EXE path).
+// One candidate per disk, preferring exact matches, then lexicographically first path.
 std::vector<DiscoveredDisk> discoverMissionDisks(const std::string& pathOrDir);
 
 std::string computeSha1Hex(const uint8_t* data, size_t size);

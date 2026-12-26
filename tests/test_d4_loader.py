@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import id4_verify  # noqa: E402
 
 
-def build_synthetic_d4_projector() -> bytes:
+def build_synthetic_d4_projector(extra_chunks: tuple[tuple[bytes, bytes], ...] = ()) -> bytes:
     """Construct a minimal synthetic Win16-prefixed Director 4.04 XFIR/39VM binary."""
     prefix = b"MZ" + b"\x00" * 62  # 64-byte stub
 
@@ -32,8 +32,7 @@ def build_synthetic_d4_projector() -> bytes:
     vwlb = struct.pack(">HHHHH", 1, 1, 0, 0, len(lbl)) + lbl
 
     vwsc = bytearray(20)
-    struct.pack_into(">II", vwsc, 0, 26, 20)
-    frame_rec = struct.pack(">HHHH", 6, 0, 0, 0)  # empty delta frame of size 6? Use size=2 (no deltas)
+    struct.pack_into(">II", vwsc, 0, 24, 20)
     vwsc += struct.pack(">H", 2) + struct.pack(">H", 0)
 
     movie_base = len(prefix)
@@ -60,6 +59,9 @@ def build_synthetic_d4_projector() -> bytes:
     recs.append(add_chunk(b"VWCF", bytes(vwcf)))
     recs.append(add_chunk(b"VWLB", vwlb))
     recs.append(add_chunk(b"VWSC", bytes(vwsc)))
+    # Additional resources start at mmap index 5.
+    for tag, body in extra_chunks:
+        recs.append(add_chunk(tag, body))
 
     mmap_off = len(out)
     recs.append(("mmap", 24 + (len(recs) + 1) * 20, mmap_off))
@@ -75,6 +77,22 @@ def build_synthetic_d4_projector() -> bytes:
     struct.pack_into("<I", out, imap_off + 12, mmap_off)
     struct.pack_into("<I", out, movie_base + 4, len(out) - movie_base - 8)
     return bytes(out)
+
+
+def build_scripted_projector(bytecode: bytes = b"\x03\x01") -> bytes:
+    """One startMovie handler, returning zero by default. No retail data."""
+    lctx = bytearray(44)
+    struct.pack_into(">I", lctx, 8, 1)
+    struct.pack_into(">HH", lctx, 16, 36, 8)
+    struct.pack_into(">I", lctx, 32, 6)  # Lnam
+    struct.pack_into(">I", lctx, 40, 7)  # Lscr
+    lnam = bytes(16) + struct.pack(">HH", 20, 1) + b"\x0astartMovie"
+    lscr = bytearray(92 + 42)
+    struct.pack_into(">HI", lscr, 72, 1, 92)  # one 42-byte handler record
+    struct.pack_into(">II", lscr, 92 + 4, len(bytecode), len(lscr))
+    return build_synthetic_d4_projector((
+        (b"Lctx", bytes(lctx)), (b"Lnam", lnam), (b"Lscr", bytes(lscr) + bytecode)
+    ))
 
 
 class TestDirector4Parser(unittest.TestCase):
@@ -103,6 +121,12 @@ class TestDirector4Parser(unittest.TestCase):
             self.skipTest("Set ID4_POWERDS_DIR=/path/to/POWERDS to run retail hash verification")
         rc = id4_verify.cmd_verify(Path(retail))
         self.assertEqual(rc, 0)
+
+    def test_missing_projector_sections(self) -> None:
+        blob = build_synthetic_d4_projector()
+        for tag in (b"pami", b"pamm", b"FCWV", b"CSWV"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                id4_verify.parse_director4_summary(blob.replace(tag, b"----"))
 
 
 if __name__ == "__main__":

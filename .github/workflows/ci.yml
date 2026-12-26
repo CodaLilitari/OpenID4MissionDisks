@@ -2,23 +2,62 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WIN_CXX: x86_64-w64-mingw32-g++-posix
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install build dependencies
+      - name: Install compilers and SDL2
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ make pkg-config libsdl2-dev mingw-w64
+          sudo apt-get install -y g++ make pkg-config libsdl2-dev g++-mingw-w64-x86-64-posix
+      - name: Build both players and console tools
+        run: |
+          make -j2 all BUILD_DIR="$RUNNER_TEMP/id4"
+          cp LICENSE LICENSE-ADDENDUM.md NOTICE "$RUNNER_TEMP/id4/"
+      - name: Exercise native replay, synthetic AOT and both agent protocols
+        run: make test BUILD_DIR="$RUNNER_TEMP/id4"
+      - name: Pass only the Windows drop-in builds to the native test job
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/id4/OpenID4MissionDisks.exe
+            ${{ runner.temp }}/id4/id4_headless.exe
+            ${{ runner.temp }}/id4/id4_recomp.exe
+            ${{ runner.temp }}/id4/LICENSE
+            ${{ runner.temp }}/id4/LICENSE-ADDENDUM.md
+            ${{ runner.temp }}/id4/NOTICE
 
-      - name: Build Linux + Windows x64 BYOA targets and static recompiler
-        run: make all
-
-      - name: Run clean-room synthetic unit tests
-        run: make test
+  windows-test:
+    needs: build-and-test
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: ${{ runner.temp }}/id4
+      - name: Run native Windows headless checks
+        shell: pwsh
+        run: |
+          $env:ID4_HEADLESS = Join-Path $env:RUNNER_TEMP 'id4/id4_headless.exe'
+          if (!(Test-Path -LiteralPath $env:ID4_HEADLESS)) { throw 'Missing headless runner' }
+          python -B -m unittest discover -s tests -v

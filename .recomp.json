@@ -4,7 +4,7 @@
   "system": "Windows 3.1 / Macromedia Director 4.04",
   "type": "recompilation",
   "original": {
-    "revision": "Trendmasters 1996 (11 Mission Disks, Director 4.04)",
+    "revision": "Trendmasters 1996 Mission Disk 1 (supreme.exe, Director 4.04)",
     "sha1": "e0a73663accc0181381b670611955201c7ea671f"
   },
   "project": "OpenID4MissionDisks",
@@ -30,5 +30,5 @@
       "url": "https://github.com/CodaLilitari/OpenID4MissionDisks/blob/main/docs/mission-disks.md"
     }
   ],
-  "notes": "Bring your own installed Mission Disk .EXE files (supreme.exe through area51.exe); no copyrighted game files or generated scripts are stored in this repository."
+  "notes": "The representative SHA-1 is for supreme.exe. See data/known-files.json for all eleven installed executables. Supply your own files. Game files and generated scripts stay local."
 }

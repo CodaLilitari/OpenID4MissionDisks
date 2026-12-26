@@ -3,6 +3,7 @@
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "../extract/projector_loader.hpp"
@@ -62,6 +63,14 @@ public:
     int totalFramesExecuted() const { return totalFramesExecuted_; }
     int totalHandlersExecuted() const { return totalHandlersExecuted_; }
     int totalStaticCalls() const { return totalStaticCalls_; }
+    size_t distinctHandlers() const { return invoked_.size(); }
+    int loopLimitHits() const { return loopLimitHits_; }
+    int unknownOpcodes() const { return unknownOpcodes_; }
+    int unresolvedCalls() const { return unresolvedCalls_; }
+    int mouseX() const { return mouseX_; }
+    int mouseY() const { return mouseY_; }
+    bool mouseDown() const { return mouseDown_; }
+    int clickOn() const { return clickOn_; }
 
     // Runtime Lingo operations (called by both statically recompiled C++ and bytecode fallback)
     LVal getGlobal(const std::string& lowerName) const;
@@ -145,6 +154,10 @@ private:
     int totalFramesExecuted_ = 0;
     int totalHandlersExecuted_ = 0;
     int totalStaticCalls_ = 0;
+    std::unordered_set<uint64_t> invoked_;
+    int loopLimitHits_ = 0;
+    int unknownOpcodes_ = 0;
+    int unresolvedCalls_ = 0;
 };
 
 } // namespace id4

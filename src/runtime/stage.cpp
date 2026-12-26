@@ -674,6 +674,11 @@ void Stage::render(const std::unordered_map<int, std::string>& fieldTexts) {
     }
 }
 
+uint32_t Stage::framebufferCrc32() const {
+    // The two supported targets use little-endian 0xAARRGGBB pixels.
+    return crc32Update(0, reinterpret_cast<const uint8_t*>(fb_.data()), fb_.size() * sizeof(uint32_t));
+}
+
 bool Stage::savePng(const std::string& path) const {
     if (width_ <= 0 || height_ <= 0 || fb_.size() != size_t(width_) * size_t(height_)) return false;
 
@@ -731,6 +736,7 @@ bool Stage::savePng(const std::string& path) const {
     std::ofstream f(path, std::ios::binary);
     if (!f) return false;
     f.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    f.close();
     return static_cast<bool>(f);
 }
 

@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -23,6 +24,7 @@ namespace {
 
 constexpr int kStageW = 640;
 constexpr int kStageH = 480;
+enum class Action { None, Hub, Restart, Launch, Browse };
 
 struct WinApp {
     HWND hwnd = nullptr;
@@ -33,6 +35,8 @@ struct WinApp {
     bool inHub = true;
     bool running = true;
     int hoverIdx = -1;
+    Action pending = Action::None;
+    std::string nextPath;
 
     HWAVEOUT hWave = nullptr;
     static constexpr int kBufCount = 4;
@@ -75,9 +79,13 @@ void renderHub(WinApp& app) {
         int col = int(i) % 2;
         int row = int(i) / 2;
         int x = 20 + col * 305, y = 78 + row * 62, w = 295, h = 54;
-        bool avail = false;
+        bool avail = false, verified = false;
         for (const auto& d : app.discovered) {
-            if (d.info && d.info->diskNumber == info.diskNumber) { avail = true; break; }
+            if (d.info && d.info->diskNumber == info.diskNumber) {
+                avail = true;
+                verified = d.hashMatched;
+                break;
+            }
         }
         bool hov = (int(i) == app.hoverIdx);
         fillRect(app.hubFb, x, y, w, h, avail ? (hov ? 0x16382C : 0x0F202D) : 0x11141B);
@@ -89,8 +97,8 @@ void renderHub(WinApp& app) {
                             std::string(info.subtitle) + " (" + info.filename + ")",
                             avail ? 0x7ED7A8 : 0x49505C, 1);
         id4::drawBitmapText(app.hubFb, kStageW, kStageH, x + 8, y + 39,
-                            avail ? "READY" : "DROP IN FOLDER OR PRESS O",
-                            avail ? 0x39FF8A : 0x8F4B4B, 1);
+                            !avail ? "DROP IN FOLDER OR PRESS O" : verified ? "READY" : "UNVERIFIED",
+                            !avail ? 0x8F4B4B : verified ? 0x39FF8A : 0xFFBF56, 1);
     }
     id4::drawBitmapText(app.hubFb, kStageW, kStageH, 20, 456,
                         "In-game: ESC = Hub | R = Restart | O = Open .EXE", 0x7C9BB3, 1);
@@ -117,14 +125,22 @@ void presentWindow(WinApp& app) {
 }
 
 bool launchDisk(WinApp& app, const std::string& path) {
+    id4::MovieData candidate;
     std::string err;
-    if (!id4::loadDirector4Projector(path, app.movie, err)) {
+    if (!id4::loadDirector4Projector(path, candidate, err)) {
         MessageBoxA(app.hwnd, err.c_str(), "OpenID4MissionDisks", MB_ICONERROR);
         return false;
     }
+    if (candidate.stageWidth != kStageW || candidate.stageHeight != kStageH) {
+        MessageBoxA(app.hwnd, "Player requires a 640x480 stage.", "OpenID4MissionDisks", MB_ICONERROR);
+        return false;
+    }
+    // The mixer borrows sample buffers. Detach under its lock before freeing them.
+    app.engine.audio().stop(0);
+    app.movie = std::move(candidate);
     app.engine.reset(&app.movie);
-    app.engine.startMovie();
     app.inHub = false;
+    app.engine.startMovie();
     std::string title = app.movie.diskTitle +
                         (app.engine.isUsingStaticRecomp() ? " [STATIC RECOMP]" : " [BYOA]");
     SetWindowTextA(app.hwnd, title.c_str());
@@ -139,12 +155,28 @@ void browseOpenExe(WinApp& app) {
     ofn.lpstrFilter = "ID4 Mission Disk Executables (*.exe)\0*.exe\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = fileBuf;
     ofn.nMaxFile = MAX_PATH;
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (GetOpenFileNameA(&ofn)) {
         std::string p(fileBuf);
-        auto dirDisks = id4::discoverMissionDisks(fs::path(p).parent_path().string());
-        if (!dirDisks.empty()) app.discovered = std::move(dirDisks);
-        launchDisk(app, p);
+        if (launchDisk(app, p)) {
+            app.discovered = id4::discoverMissionDisks(fs::path(p).parent_path().string());
+        }
+    }
+}
+
+void returnToHub(WinApp& app) {
+    app.engine.audio().stop(0);
+    app.inHub = true;
+    SetWindowTextA(app.hwnd, "OpenID4MissionDisks — Hub");
+}
+
+void queueDisk(WinApp& app, int diskNumber) {
+    for (const auto& d : app.discovered) {
+        if (d.info && d.info->diskNumber == diskNumber) {
+            app.nextPath = d.path;
+            app.pending = Action::Launch;
+            break;
+        }
     }
 }
 
@@ -168,24 +200,19 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PostQuitMessage(0);
             return 0;
         case WM_KEYDOWN:
+            if ((lp & (1L << 30)) || app.pending != Action::None) return 0;
             if (wp == VK_ESCAPE) {
                 if (!app.inHub) {
-                    app.engine.audio().stop(0);
-                    app.inHub = true;
-                    SetWindowTextA(hwnd, "OpenID4MissionDisks — Hub");
+                    app.pending = Action::Hub;
                 } else {
                     app.running = false;
                 }
             } else if (wp == 'R' && !app.inHub) {
-                app.engine.reset(&app.movie);
-                app.engine.startMovie();
+                app.pending = Action::Restart;
             } else if (wp == 'O') {
-                browseOpenExe(app);
+                app.pending = Action::Browse;
             } else if (wp >= VK_F1 && wp <= VK_F11) {
-                int dn = int(wp - VK_F1) + 1;
-                for (const auto& d : app.discovered) {
-                    if (d.info && d.info->diskNumber == dn) { launchDisk(app, d.path); break; }
-                }
+                queueDisk(app, int(wp - VK_F1) + 1);
             }
             return 0;
         case WM_MOUSEMOVE: {
@@ -210,9 +237,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 for (int i = 0; i < 11; ++i) {
                     int x = 20 + (i % 2) * 305, y = 78 + (i / 2) * 62;
                     if (sx >= x && sx < x + 295 && sy >= y && sy < y + 54) {
-                        for (const auto& d : app.discovered) {
-                            if (d.info && d.info->diskNumber == i + 1) { launchDisk(app, d.path); break; }
-                        }
+                        queueDisk(app, i + 1);
                         break;
                     }
                 }
@@ -237,6 +262,20 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         default:
             return DefWindowProcA(hwnd, msg, wp, lp);
+    }
+}
+
+// Script waits also pump messages. Only the outer loop may replace live script data.
+void pumpMessages(WinApp& app) {
+    MSG msg{};
+    while (app.running && app.pending == Action::None && PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) {
+            app.running = false;
+            app.engine.callExt("quit", {}, false);
+            break;
+        }
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
     }
 }
 
@@ -311,11 +350,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR cmdLine, int showCmd) {
     startWaveOut(app);
 
     app.engine.setPumpCallback([&app](bool presentStage) {
-        MSG msg{};
-        while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            TranslateMessage(&msg);
-            DispatchMessageA(&msg);
-        }
+        pumpMessages(app);
+        if (!app.running || app.pending != Action::None) return;
         if (presentStage && !app.inHub) {
             presentWindow(app);
             Sleep(2);
@@ -342,12 +378,24 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR cmdLine, int showCmd) {
     DWORD lastTick = GetTickCount();
     double accumMs = 0.0;
     while (app.running) {
-        MSG msg{};
-        while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            TranslateMessage(&msg);
-            DispatchMessageA(&msg);
-        }
+        pumpMessages(app);
         if (!app.running) break;
+        if (app.pending != Action::None) {
+            Action action = std::exchange(app.pending, Action::None);
+            if (action == Action::Launch) {
+                launchDisk(app, app.nextPath);
+            } else if (action == Action::Browse) {
+                browseOpenExe(app);
+            } else if (action == Action::Restart) {
+                app.engine.reset(&app.movie);
+                app.engine.startMovie();
+            } else {
+                returnToHub(app);
+            }
+            lastTick = GetTickCount();
+            accumMs = 0.0;
+            continue;
+        }
 
         DWORD now = GetTickCount();
         double dt = double(now - lastTick);
@@ -365,10 +413,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR cmdLine, int showCmd) {
                 accumMs -= period;
                 if (accumMs > period * 2.0) accumMs = 0.0;
                 app.engine.stepFrame(period);
+                if (!app.running || app.pending != Action::None) continue;
                 if (app.engine.quitRequested()) {
-                    app.engine.audio().stop(0);
-                    app.inHub = true;
-                    SetWindowTextA(app.hwnd, "OpenID4MissionDisks — Hub");
+                    returnToHub(app);
                 }
             }
             if (!app.inHub) presentWindow(app);

@@ -10,8 +10,8 @@
 #include <cstring>
 #include <filesystem>
 #include <iostream>
-#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -20,6 +20,7 @@ namespace {
 
 constexpr int kStageW = 640;
 constexpr int kStageH = 480;
+enum class Action { None, Hub, Restart, Launch };
 
 void fillRect(std::vector<uint32_t>& fb, int x, int y, int w, int h, uint32_t rgb) {
     uint32_t col = 0xFF000000u | (rgb & 0xFFFFFFu);
@@ -44,6 +45,7 @@ struct HubCard {
     std::string label;
     std::string sub;
     bool available;
+    bool verified = false;
 };
 
 std::vector<HubCard> buildHubCards(const std::vector<id4::DiscoveredDisk>& found) {
@@ -66,6 +68,7 @@ std::vector<HubCard> buildHubCards(const std::vector<id4::DiscoveredDisk>& found
         for (const auto& d : found) {
             if (d.info && d.info->diskNumber == info.diskNumber) {
                 c.available = true;
+                c.verified = d.hashMatched;
                 c.path = d.path;
                 break;
             }
@@ -97,8 +100,8 @@ void renderHub(std::vector<uint32_t>& fb, const std::vector<HubCard>& cards, int
         id4::drawBitmapText(fb, kStageW, kStageH, c.x + 8, c.y + 24, c.sub,
                             c.available ? 0x7ED7A8 : 0x49505C, 1);
         id4::drawBitmapText(fb, kStageW, kStageH, c.x + 8, c.y + 39,
-                            c.available ? "READY" : "NOT FOUND IN FOLDER",
-                            c.available ? 0x39FF8A : 0x8F4B4B, 1);
+                            !c.available ? "NOT FOUND IN FOLDER" : c.verified ? "READY" : "UNVERIFIED",
+                            !c.available ? 0x8F4B4B : c.verified ? 0x39FF8A : 0xFFBF56, 1);
     }
 
     id4::drawBitmapText(fb, kStageW, kStageH, 20, 456,
@@ -141,11 +144,20 @@ int main(int argc, char** argv) {
     SDL_Window* win = SDL_CreateWindow("OpenID4MissionDisks", SDL_WINDOWPOS_CENTERED,
                                        SDL_WINDOWPOS_CENTERED, kStageW, kStageH,
                                        SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN);
-    SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
-    SDL_RenderSetLogicalSize(ren, kStageW, kStageH);
-    SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
-                                         SDL_TEXTUREACCESS_STREAMING, kStageW, kStageH);
+    SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : nullptr;
+    if (win && !ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+    SDL_Texture* tex = nullptr;
+    // SDL scales mouse events into this logical coordinate space before polling.
+    if (ren && SDL_RenderSetLogicalSize(ren, kStageW, kStageH) == 0) {
+        tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, kStageW, kStageH);
+    }
+    if (!tex) {
+        std::cerr << "SDL video setup failed: " << SDL_GetError() << "\n";
+        if (ren) SDL_DestroyRenderer(ren);
+        if (win) SDL_DestroyWindow(win);
+        SDL_Quit();
+        return 1;
+    }
 
     id4::MovieData movie;
     id4::DirectorEngine engine;
@@ -166,8 +178,11 @@ int main(int argc, char** argv) {
     auto cards = buildHubCards(discovered);
     std::vector<uint32_t> hubFb(size_t(kStageW) * kStageH, 0xFF000000u);
     int hoverIdx = -1;
+    Action pending = Action::None;
+    std::string nextPath;
 
     auto presentFb = [&](const std::vector<uint32_t>& fb) {
+        if (fb.size() != size_t(kStageW) * kStageH) return;
         SDL_UpdateTexture(tex, nullptr, fb.data(), kStageW * int(sizeof(uint32_t)));
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, tex, nullptr, nullptr);
@@ -175,53 +190,61 @@ int main(int argc, char** argv) {
     };
 
     auto launchDisk = [&](const std::string& path) -> bool {
+        id4::MovieData candidate;
         std::string err;
-        if (!id4::loadDirector4Projector(path, movie, err)) {
+        if (!id4::loadDirector4Projector(path, candidate, err)) {
             std::cerr << "Failed to load " << path << ": " << err << "\n";
             return false;
         }
+        if (candidate.stageWidth != kStageW || candidate.stageHeight != kStageH) {
+            std::cerr << "Failed to load " << path << ": player requires a 640x480 stage\n";
+            return false;
+        }
+        // The mixer borrows sample buffers. Detach under its lock before freeing them.
+        engine.audio().stop(0);
+        movie = std::move(candidate);
         engine.reset(&movie);
+        inHub = false;
         engine.startMovie();
         std::string title = movie.diskTitle + (engine.isUsingStaticRecomp() ? " [STATIC RECOMP]" : " [BYOA]");
         SDL_SetWindowTitle(win, title.c_str());
-        inHub = false;
         return true;
     };
 
-    auto mapMouse = [&](int wx, int wy, int& sx, int& sy) {
-        float lx = 0, ly = 0;
-        SDL_RenderWindowToLogical(ren, wx, wy, &lx, &ly);
-        sx = std::clamp(int(lx), 0, kStageW - 1);
-        sy = std::clamp(int(ly), 0, kStageH - 1);
+    auto returnToHub = [&]() {
+        engine.audio().stop(0);
+        inHub = true;
+        SDL_SetWindowTitle(win, "OpenID4MissionDisks — Hub");
     };
 
+    // Script waits also pump events. Only the outer loop may replace live script data.
     auto pumpEvents = [&](bool presentStage) {
         SDL_Event ev;
-        while (SDL_PollEvent(&ev)) {
+        while (running && pending == Action::None && SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) {
                 running = false;
                 engine.callExt("quit", {}, false);
-            } else if (ev.type == SDL_KEYDOWN) {
+            } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
                 if (ev.key.keysym.sym == SDLK_ESCAPE) {
                     if (!inHub && !discovered.empty()) {
-                        engine.audio().stop(0);
-                        inHub = true;
-                        SDL_SetWindowTitle(win, "OpenID4MissionDisks — Hub");
+                        pending = Action::Hub;
                     } else {
                         running = false;
                     }
                 } else if (ev.key.keysym.sym == SDLK_r && !inHub) {
-                    engine.reset(&movie);
-                    engine.startMovie();
+                    pending = Action::Restart;
                 } else if (ev.key.keysym.sym >= SDLK_F1 && ev.key.keysym.sym <= SDLK_F11) {
                     int dn = int(ev.key.keysym.sym - SDLK_F1) + 1;
                     for (const auto& c : cards) {
-                        if (c.diskNum == dn && c.available) { launchDisk(c.path); break; }
+                        if (c.diskNum == dn && c.available) {
+                            nextPath = c.path;
+                            pending = Action::Launch;
+                            break;
+                        }
                     }
                 }
             } else if (ev.type == SDL_MOUSEMOTION) {
-                int sx, sy;
-                mapMouse(ev.motion.x, ev.motion.y, sx, sy);
+                int sx = ev.motion.x, sy = ev.motion.y;
                 if (inHub) {
                     hoverIdx = -1;
                     for (size_t i = 0; i < cards.size(); ++i) {
@@ -235,12 +258,12 @@ int main(int argc, char** argv) {
                     engine.onMouseMove(sx, sy);
                 }
             } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
-                int sx, sy;
-                mapMouse(ev.button.x, ev.button.y, sx, sy);
+                int sx = ev.button.x, sy = ev.button.y;
                 if (inHub) {
                     for (const auto& c : cards) {
                         if (c.available && sx >= c.x && sx < c.x + c.w && sy >= c.y && sy < c.y + c.h) {
-                            launchDisk(c.path);
+                            nextPath = c.path;
+                            pending = Action::Launch;
                             break;
                         }
                     }
@@ -249,11 +272,10 @@ int main(int argc, char** argv) {
                     engine.onMouseDown(sx, sy, ev.button.clicks >= 2);
                 }
             } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
-                int sx, sy;
-                mapMouse(ev.button.x, ev.button.y, sx, sy);
-                if (!inHub) engine.onMouseUp(sx, sy);
+                if (!inHub) engine.onMouseUp(ev.button.x, ev.button.y);
             }
         }
+        if (!running || pending != Action::None) return;
         if (presentStage && !inHub) {
             presentFb(engine.stage().framebuffer());
             SDL_Delay(2);
@@ -264,12 +286,7 @@ int main(int argc, char** argv) {
 
     engine.setPumpCallback(pumpEvents);
 
-    if (singleFileMode) {
-        if (!launchDisk(targetPath)) {
-            SDL_Quit();
-            return 1;
-        }
-    }
+    const bool started = !singleFileMode || launchDisk(targetPath);
 
 #ifdef ID4_STATIC_RECOMP
     constexpr bool kStaticBuild = true;
@@ -280,7 +297,7 @@ int main(int argc, char** argv) {
     uint64_t lastTicks = SDL_GetTicks64();
     double accumMs = 0.0;
 
-    while (running) {
+    while (started && running) {
         uint64_t now = SDL_GetTicks64();
         double dt = double(now - lastTicks);
         lastTicks = now;
@@ -288,6 +305,20 @@ int main(int argc, char** argv) {
 
         pumpEvents(false);
         if (!running) break;
+        if (pending != Action::None) {
+            Action action = std::exchange(pending, Action::None);
+            if (action == Action::Launch) {
+                launchDisk(nextPath);
+            } else if (action == Action::Restart) {
+                engine.reset(&movie);
+                engine.startMovie();
+            } else {
+                returnToHub();
+            }
+            lastTicks = SDL_GetTicks64();
+            accumMs = 0.0;
+            continue;
+        }
 
         if (inHub) {
             renderHub(hubFb, cards, hoverIdx, kStaticBuild);
@@ -300,11 +331,10 @@ int main(int argc, char** argv) {
                 accumMs -= period;
                 if (accumMs > period * 2.0) accumMs = 0.0;
                 engine.stepFrame(period);
+                if (!running || pending != Action::None) continue;
                 if (engine.quitRequested()) {
                     if (!discovered.empty() && !singleFileMode) {
-                        engine.audio().stop(0);
-                        inHub = true;
-                        SDL_SetWindowTitle(win, "OpenID4MissionDisks — Hub");
+                        returnToHub();
                     } else {
                         running = false;
                     }
@@ -320,5 +350,5 @@ int main(int argc, char** argv) {
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
-    return 0;
+    return started ? 0 : 1;
 }

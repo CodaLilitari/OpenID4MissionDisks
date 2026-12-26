@@ -58,6 +58,8 @@ void DirectorEngine::reset(const MovieData* movie) {
     totalFramesExecuted_ = 0;
     totalHandlersExecuted_ = 0;
     totalStaticCalls_ = 0;
+    invoked_.clear();
+    loopLimitHits_ = unknownOpcodes_ = unresolvedCalls_ = 0;
 
     if (movie_) {
         for (const auto& [slot, cm] : movie_->cast) {
@@ -283,7 +285,10 @@ bool DirectorEngine::shouldBreakLoop() {
     ++loopIterCount_;
     if (quitRequested_) return true;
     int maxIters = headless_ ? 4000 : 200000;
-    if (loopIterCount_ > maxIters) return true;
+    if (loopIterCount_ > maxIters) {
+        ++loopLimitHits_;
+        return true;
+    }
     if ((loopIterCount_ & 31) == 0) {
         pumpWaitTick(false);
     }
@@ -735,6 +740,7 @@ LVal DirectorEngine::callExt(const std::string& name, const std::vector<LVal>& a
             if (hi >= 0) return callHandler(sid, hi, args);
         }
     }
+    ++unresolvedCalls_;
     return LVal::makeVoid();
 }
 
@@ -747,10 +753,12 @@ LVal DirectorEngine::callHandler(int scriptId, int handlerIdx, const std::vector
     uint64_t key = (uint64_t(uint32_t(scriptId)) << 32) | uint32_t(handlerIdx);
     LVal res = LVal::makeVoid();
     if (auto it = staticHandlers_.find(key); it != staticHandlers_.end()) {
+        if (headless_) invoked_.insert(key);
         ++totalStaticCalls_;
         res = it->second(*this, params);
     } else if (const LingoScript* sc = movie_->findScriptById(scriptId)) {
         if (handlerIdx >= 0 && handlerIdx < int(sc->handlers.size())) {
+            if (headless_) invoked_.insert(key);
             res = execBytecode(*sc, sc->handlers[size_t(handlerIdx)], params);
         }
     }
@@ -795,18 +803,18 @@ LVal DirectorEngine::execBytecode(const LingoScript& sc, const LingoHandler& h, 
         uint8_t bop = op;
         int32_t arg = 0;
         if (op >= 0xC0) {
-            if (ip + 4 > bc.size()) break;
+            if (ip + 4 > bc.size()) { ++unknownOpcodes_; break; }
             arg = beI32(bc.data(), ip);
             ip += 4;
             bop = static_cast<uint8_t>(op - 0x80);
         } else if (op >= 0x80) {
-            if (ip + 2 > bc.size()) break;
+            if (ip + 2 > bc.size()) { ++unknownOpcodes_; break; }
             uint16_t u = beU16(bc.data(), ip);
             ip += 2;
             bop = static_cast<uint8_t>(op - 0x40);
             arg = (bop == 0x41) ? static_cast<int16_t>(u) : static_cast<int32_t>(u);
         } else if (op >= 0x40) {
-            if (ip + 1 > bc.size()) break;
+            if (ip + 1 > bc.size()) { ++unknownOpcodes_; break; }
             uint8_t u = bc[ip++];
             arg = (bop == 0x41) ? static_cast<int8_t>(u) : static_cast<int32_t>(u);
         }
@@ -966,7 +974,7 @@ LVal DirectorEngine::execBytecode(const LingoScript& sc, const LingoHandler& h, 
                 st.push_back(getTheBuiltin(asciiLower(getName(arg))));
                 break;
             }
-            default: break;
+            default: ++unknownOpcodes_; break;
         }
     }
     return retVal;

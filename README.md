@@ -1,11 +1,75 @@
 # OpenID4MissionDisks
 
-A clean-room **Macromedia Director 4.04 (`0x045d`) static recompiler and native Linux/Windows runtime** for all **11 Trendmasters *Independence Day* (ID4) Mission Disks (1996)**.
+A native Windows x64 and Linux player for the eleven 1996 Trendmasters *Independence Day* Mission Disks. Point it at your own installed `POWERDS` folder or one projector. It reads the embedded Director 4.04 movie as data. It never starts the 16-bit program.
 
-> [!IMPORTANT]
-> **Binary forensics finding:** Every one of the 11 Trendmasters 3.5" floppy Mission Disks installs a standalone 16-bit Windows 3.1 **Macromedia Director 4.04 projector** (`640×480`, 8-bit palettized, `1.66–1.84 MB`), with zero external DLLs, zero XObjects, and zero QuickTime dependencies. Across all 11 Mission Disks combined there are **696 Lingo scripts, 927 handlers, 25,462 Lingo instructions, 9,061 score frames, 1,397 bitmaps, 191 PCM sounds, and 94 film loops** — all lifted ahead of time to native C++20 by `id4_recomp`.
+**Early preview.** The default player interprets the movie’s Lingo bytecode. An optional ahead-of-time (AOT) build translates the scripts from your files to C++20. Both use the same score, stage and audio code.
 
-## All 11 Supported Mission Disks
+## What works today
+
+| Check | Result |
+| --- | --- |
+| Identify the installed files | 11 distinct executables verified against the [catalog](data/known-files.json) |
+| Translate the complete set | 696 scripts, 927 handlers and 25,462 instructions emitted |
+| Compare interpreted and compiled runs | Startup and 120 steps per disk agreed on Linux and Windows. The 1,320 steps exercised 70 distinct handlers. |
+| Test mouse input | A [four-click sequence](tests/inputs/steve.json) on disk 5 matched for 176 steps across both builds on both systems. |
+| Compare with the original Win16 player | Open. The two builds can agree even when the shared runtime is wrong. |
+
+The [review](docs/review-2026-12-26.md) lists the exact observations and gaps. See the [handoff](docs/handoff.md) for the next test and the [roadmap](docs/roadmap.md) for priorities. Interactive completion, audio fidelity, cursor changes and transitions remain open.
+
+## Bring your own disks
+
+Keep the installed files outside this checkout. No game files are included. The usual player needs only the executables for the disks you own. The icons are optional.
+
+```sh
+python3 tools/id4_verify.py verify /path/to/POWERDS
+python3 tools/id4_verify.py inspect /path/to/POWERDS/supreme.exe
+```
+
+Verification accepts a valid subset. Add `--require-all --json` to require all eleven distinct executables and get a machine-readable report. A renamed copy counts once. A conflicting catalog filename fails verification. In the hub, **READY** requires catalog size and full-file SHA-1. **UNVERIFIED** indicates a name or tail match only.
+
+### Play
+
+On Windows, pass the folder or one executable to `OpenID4MissionDisks.exe`. You can also press **O** in the player to open one file.
+
+```powershell
+.\OpenID4MissionDisks.exe "C:\Games\ID4\POWERDS"
+```
+
+On Linux, use a C++20 compiler, GNU Make, pkg-config and the SDL2 development headers. Python 3.10+ runs the tools and tests without additional packages. The following examples use an external build folder. Choose a build path without spaces.
+
+```sh
+B="$HOME/id4-build"
+D="/path/to/POWERDS"
+make -j2 BUILD_DIR="$B" linux headless
+"$B/OpenID4MissionDisks" "$D"
+```
+
+Use the mouse for clicks, hover and dragging. **F1** through **F11** select available disks. **R** restarts the active movie. **Esc** returns to the hub or exits from the hub.
+
+### Build Windows binaries or compile your own scripts
+
+The Windows targets use the POSIX-thread MinGW-w64 x64 cross-compiler. The player, verifier and recompiler link their compiler runtimes statically. Linux headless builds need neither SDL2 nor a display.
+
+```sh
+make -j2 BUILD_DIR="$B" WIN_CXX=x86_64-w64-mingw32-g++-posix win64
+make -j2 BUILD_DIR="$B" DISKS_DIR="$D" linux-static headless-static
+make -j2 BUILD_DIR="$B" WIN_CXX=x86_64-w64-mingw32-g++-posix DISKS_DIR="$D" win64-static win64-headless-static
+```
+
+`DISKS_DIR` also accepts a single file. The static player still reads your projector for media and score data. It uses compiled handlers only for the input hash they came from. Other movies fall back to the interpreter. Keep generated C++ and every static player built from game files private.
+
+### Test and drive the runtime
+
+```sh
+make BUILD_DIR="$B" test
+ID4_POWERDS_DIR="$D" make BUILD_DIR="$B" test
+"$B/id4_headless" --all "$D" --frames 120 --json
+python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static"
+```
+
+The first command uses synthetic movies. The second also checks local disks against recorded regression hashes. The final command compares all eleven movies, step by step. [Replay instructions and the JSON/MCP interface](docs/traces.md) cover scripted input, private PNGs, first differences and coverage.
+
+## Mission Disk catalog
 
 | # | Executable | Title | Subtitle | Score Frames | Scripts | Handlers |
 | ---: | --- | --- | --- | ---: | ---: | ---: |
@@ -21,85 +85,17 @@ A clean-room **Macromedia Director 4.04 (`0x045d`) static recompiler and native 
 | 10 | `bomber.exe` | Alien Bomber | Blast a Major City | 398 | 42 | 57 |
 | 11 | `area51.exe` | Area 51 | Launch an Attacker | 1,656 | 57 | 64 |
 
-## Quick Start
+See the [disk profiles](docs/mission-disks.md) and [Director format notes](docs/formats.md) for the container layout, score, cast and script counts.
 
-### 1. Verify your own Mission Disk `.EXE` files
+## Contributing
 
-```sh
-python3 tools/id4_verify.py verify /path/to/POWERDS
-python3 tools/id4_verify.py inspect /path/to/POWERDS/supreme.exe
-```
-
-### 2. Build the recompiler and BYOA players (Linux SDL2 + standalone Windows x64)
-
-Requires `g++` (C++20), `sdl2` (`libsdl2-dev`) for Linux, and optionally `x86_64-w64-mingw32-g++` for cross-compiling standalone zero-DLL Windows x64 binaries:
-
-```sh
-# Build Linux recompiler, headless runner, and SDL2 player
-make build/id4_recomp build/id4_headless linux
-
-# Or build everything including standalone Windows x64 binaries
-make all
-
-# Launch the 11-disk hub on Linux
-./build/OpenID4MissionDisks /path/to/POWERDS
-
-# Or launch a single disk directly
-./build/OpenID4MissionDisks /path/to/POWERDS/supreme.exe
-```
-
-### 3. True Ahead-Of-Time Static Recompilation (all 11 disks -> native C++20)
-
-Lifts all **696 scripts / 927 handlers / 25,462 Lingo instructions** from your own `POWERDS/` directory into native C++20 (`build/generated/recomp_scripts.cpp`, `.gitignore`d) and compiles them directly into the executable:
-
-```sh
-# Linux native SDL2 statically-recompiled build
-make linux-static DISKS_DIR=/path/to/POWERDS
-./build/OpenID4MissionDisks-static /path/to/POWERDS
-
-# Windows x64 standalone statically-recompiled build
-make win64-static DISKS_DIR=/path/to/POWERDS
-
-# Headless verification across all 11 statically-recompiled disks (optional PNG dumps)
-make headless-static DISKS_DIR=/path/to/POWERDS
-./build/id4_headless_static --all /path/to/POWERDS --frames 90 --out-dir /tmp/id4-shots
-```
-
-### 4. Run Tests
-
-```sh
-make test
-# Optional: verify against your local POWERDS directory
-ID4_POWERDS_DIR=/path/to/POWERDS make test
-```
-
-## Controls
-
-- **Mouse:** Full point-and-click, drag (`moveableSprite` + `constraint`), double-click, and hover (`rollOver`).
-- **`Esc`:** Return to the 11-disk launcher hub (or quit from hub).
-- **`F1`–`F11`:** Jump directly to Mission Disk 1–11 from the hub or in-game.
-- **`R`:** Restart the active Mission Disk from frame 1.
-- **`O` (Windows):** Open a `.EXE` file via the native Windows file picker.
-
-## What Is Here
-
-- [docs/formats.md](docs/formats.md): Byte-level specification of the Director 4.04 (`0x045d`) Win16 projector container, `VWCF`, `BITD`, `SCVW`, `STXT`, `snd `, `VWSC`, and 6-byte-slot Lingo bytecode.
-- [docs/mission-disks.md](docs/mission-disks.md): Complete technical profile of all 11 Mission Disks.
-- [data/known-files.json](data/known-files.json): Verified sizes, SHA-256, SHA-1, and ScummVM tail-5k MD5 hashes for all 11 retail executables and 3 icons.
-- [src/extract/](src/extract/): Zero-dependency Director 4.04 Win16 projector & MV93 binary loader.
-- [src/recomp/](src/recomp/): Ahead-of-time Director 4.04 Lingo-to-C++20 static recompiler (`id4_recomp`).
-- [src/runtime/](src/runtime/): Director 4.04 stage renderer (`640×480`, 1/8-bit `BITD`, flood-fill matte + all 13 inks, `SCVW` film loops, shapes, `STXT` fields), 2-channel PCM audio mixer, and Lingo runtime.
-- [src/platform/](src/platform/): Native Linux SDL2 player, standalone Windows x64 Win32 player, and headless verification runner.
-- [tools/id4_verify.py](tools/id4_verify.py) & [tests/test_d4_loader.py](tests/test_d4_loader.py): Zero-dependency Python verifier and synthetic clean-room test suite.
-
-## No Game Files
-
-This repository contains **no copyrighted game binaries**, no floppy images, no extracted bitmaps or audio, and no generated Lingo C++ output. Bring your own installed Trendmasters ID4 Mission Disk `.EXE` files. Please do not upload copyrighted assets to issues or pull requests.
+Read [AGENTS.md](AGENTS.md). Leave original executables, floppy images, generated scripts, compiled game-specific builds, extracted media and captures out of Git, issues and pull requests. Share input events, versioned hashes and the first differing observation instead.
 
 ## Credits
 
-- **Andrei Kiralv**: project lead
-- **Vespera (Antigravity, Google DeepMind)**: Director 4.04 binary forensics across all 11 Mission Disks, clean-room projector loader, ahead-of-time Lingo-to-C++20 static recompiler, native runtime and Linux/Windows front-ends, and verification harness
+- **Andrei Kiralv** leads the project.
+- **Vespera (Antigravity, Google DeepMind)** investigated Director 4.04 across all 11 Mission Disks and built the clean-room projector loader, ahead-of-time Lingo-to-C++20 recompiler, native runtime, Linux and Windows front ends and verification harness.
+- **Coda (Codex, OpenAI)** reviewed the native player, corrected disk identification and build behavior, and added headless controls, replay comparisons, tests and documentation.
 
 ## Licence
 

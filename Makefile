@@ -12,6 +12,8 @@ SDL2_LIBS    := $(shell pkg-config --libs sdl2 2>/dev/null)
 BUILD_DIR    := build
 OBJ_LINUX    := $(BUILD_DIR)/obj-linux
 OBJ_WIN64    := $(BUILD_DIR)/obj-win64
+ID4_HEADLESS ?= $(abspath $(BUILD_DIR)/id4_headless)
+DEPFLAGS     := -MMD -MP
 
 RECOMP_SRCS := \
 	src/launcher/disk_catalog.cpp \
@@ -34,17 +36,20 @@ CORE_SRCS := \
 CORE_OBJS_LINUX := $(patsubst src/%.cpp,$(OBJ_LINUX)/%.o,$(CORE_SRCS))
 CORE_OBJS_WIN64 := $(patsubst src/%.cpp,$(OBJ_WIN64)/%.o,$(CORE_SRCS))
 
-.PHONY: all linux win64 headless linux-static win64-static headless-static test clean
+.PHONY: all linux win64 headless win64-headless linux-static win64-static headless-static test clean FORCE
+.PHONY: win64-headless-static
 
 all: $(BUILD_DIR)/id4_recomp $(BUILD_DIR)/id4_headless linux win64
 
+-include $(foreach dir,$(OBJ_LINUX) $(OBJ_WIN64),$(wildcard $(dir)/*.d $(dir)/*/*.d))
+
 $(OBJ_LINUX)/%.o: src/%.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
 
 $(OBJ_WIN64)/%.o: src/%.cpp
 	@mkdir -p $(dir $@)
-	$(WIN_CXX) $(WIN_CXXFLAGS) -c $< -o $@
+	$(WIN_CXX) $(WIN_CXXFLAGS) $(DEPFLAGS) -c $< -o $@
 
 # Ahead-Of-Time Director 4.04 Lingo-to-C++20 Static Recompiler (Linux)
 $(BUILD_DIR)/id4_recomp: $(RECOMP_OBJS_LINUX)
@@ -63,37 +68,47 @@ $(BUILD_DIR)/id4_headless: $(CORE_OBJS_LINUX) $(OBJ_LINUX)/platform/headless_mai
 
 headless: $(BUILD_DIR)/id4_headless
 
+# Keep the Windows verifier a console program so stdio works in scripts.
+$(BUILD_DIR)/id4_headless.exe: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/platform/headless_main.o
+	@mkdir -p $(BUILD_DIR)
+	$(WIN_CXX) $(WIN_CXXFLAGS) $^ -static -static-libgcc -static-libstdc++ -o $@
+
+win64-headless: $(BUILD_DIR)/id4_headless.exe
+
 # Native Linux SDL2 player (BYOA dynamic drop-in)
 linux: $(CORE_OBJS_LINUX)
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) $(SDL2_CFLAGS) $(CORE_OBJS_LINUX) src/platform/linux_sdl2_main.cpp $(SDL2_LIBS) -o $(BUILD_DIR)/OpenID4MissionDisks
 
 # Standalone Native Windows x64 player (zero external DLLs, BYOA drop-in)
-win64: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/platform/win32_main.o $(BUILD_DIR)/id4_recomp.exe
+win64: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/platform/win32_main.o $(BUILD_DIR)/id4_recomp.exe win64-headless
 	@mkdir -p $(BUILD_DIR)
 	$(WIN_CXX) $(WIN_CXXFLAGS) $(CORE_OBJS_WIN64) $(OBJ_WIN64)/platform/win32_main.o $(WIN_LDFLAGS) -o $(BUILD_DIR)/OpenID4MissionDisks.exe
 
-# Generated AOT static recompilation unit (shared across linux-static / headless-static / win64-static)
-$(BUILD_DIR)/generated/recomp_scripts.cpp: $(BUILD_DIR)/id4_recomp
+# The input directory, its contents and even the selected disk set can change
+# without a timestamp change. Always recheck, only recompile changed output.
+$(BUILD_DIR)/generated/recomp_scripts.cpp: $(BUILD_DIR)/id4_recomp FORCE
 	@test -n "$(DISKS_DIR)" || (echo "Set DISKS_DIR=/path/to/POWERDS (or a single .exe)" && exit 1)
 	@mkdir -p $(BUILD_DIR)/generated
-	./$(BUILD_DIR)/id4_recomp --all "$(DISKS_DIR)" $@
+	@set -e; tmp=$$(mktemp "$@.XXXXXX"); trap 'rm -f "$$tmp"' EXIT; \
+		"$<" --all "$(DISKS_DIR)" "$$tmp"; \
+		if ! cmp -s "$$tmp" "$@"; then mv -f "$$tmp" "$@"; fi
 
 $(OBJ_LINUX)/runtime/director_engine_static.o: src/runtime/director_engine.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -DID4_STATIC_RECOMP -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -DID4_STATIC_RECOMP -c $< -o $@
 
 $(OBJ_LINUX)/recomp_scripts.o: $(BUILD_DIR)/generated/recomp_scripts.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) -std=c++20 -O1 -fno-exceptions -Isrc -DID4_STATIC_RECOMP -c $< -o $@
+	$(CXX) -std=c++20 -O1 -fno-exceptions -Isrc $(DEPFLAGS) -DID4_STATIC_RECOMP -c $< -o $@
 
 $(OBJ_WIN64)/runtime/director_engine_static.o: src/runtime/director_engine.cpp
 	@mkdir -p $(dir $@)
-	$(WIN_CXX) $(WIN_CXXFLAGS) -DID4_STATIC_RECOMP -c $< -o $@
+	$(WIN_CXX) $(WIN_CXXFLAGS) $(DEPFLAGS) -DID4_STATIC_RECOMP -c $< -o $@
 
 $(OBJ_WIN64)/recomp_scripts.o: $(BUILD_DIR)/generated/recomp_scripts.cpp
 	@mkdir -p $(dir $@)
-	$(WIN_CXX) -std=c++20 -O1 -fno-exceptions -Isrc -DID4_STATIC_RECOMP -c $< -o $@
+	$(WIN_CXX) -std=c++20 -O1 -fno-exceptions -Isrc $(DEPFLAGS) -DID4_STATIC_RECOMP -c $< -o $@
 
 # True Ahead-Of-Time Statically-Recompiled Linux SDL2 binary (all 11 disks or 1 disk)
 # Usage: make linux-static DISKS_DIR=/path/to/POWERDS
@@ -113,6 +128,9 @@ headless-static: $(CORE_OBJS_LINUX) $(OBJ_LINUX)/runtime/director_engine_static.
 		$(OBJ_LINUX)/platform/headless_main.o -o $(BUILD_DIR)/id4_headless_static
 
 # True Ahead-Of-Time Statically-Recompiled standalone Windows x64 binary
+win64-headless-static: $(filter-out $(OBJ_WIN64)/runtime/director_engine.o,$(CORE_OBJS_WIN64)) $(OBJ_WIN64)/runtime/director_engine_static.o $(OBJ_WIN64)/recomp_scripts.o $(OBJ_WIN64)/platform/headless_main.o
+	$(WIN_CXX) $(WIN_CXXFLAGS) $^ -static -static-libgcc -static-libstdc++ -o $(BUILD_DIR)/id4_headless_static.exe
+
 win64-static: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/runtime/director_engine_static.o $(OBJ_WIN64)/recomp_scripts.o $(OBJ_WIN64)/platform/win32_main.o
 	$(WIN_CXX) $(WIN_CXXFLAGS) -DID4_STATIC_RECOMP \
 		$(filter-out $(OBJ_WIN64)/runtime/director_engine.o,$(CORE_OBJS_WIN64)) \
@@ -120,8 +138,8 @@ win64-static: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/runtime/director_engine_static.o $
 		$(OBJ_WIN64)/recomp_scripts.o \
 		$(OBJ_WIN64)/platform/win32_main.o $(WIN_LDFLAGS) -o $(BUILD_DIR)/OpenID4MissionDisks-static.exe
 
-test:
-	python3 -m unittest discover -s tests -v
+test: headless
+	ID4_HEADLESS="$(ID4_HEADLESS)" python3 -B -m unittest discover -s tests -v
 
 clean:
 	rm -rf $(BUILD_DIR)

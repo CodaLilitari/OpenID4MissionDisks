@@ -70,6 +70,7 @@ public:
     int width() const { return width_; }
     int height() const { return height_; }
     const std::vector<uint32_t>& framebuffer() const { return fb_; }
+    uint32_t framebufferCrc32() const;
 
     // Write current framebuffer to a PNG file (zero external dependencies)
     bool savePng(const std::string& path) const;

@@ -1,0 +1,14 @@
+[
+  {"tick": 121, "action": "move", "x": 582, "y": 63},
+  {"tick": 122, "action": "down", "x": 582, "y": 63},
+  {"tick": 123, "action": "up", "x": 582, "y": 63},
+  {"tick": 135, "action": "move", "x": 582, "y": 63},
+  {"tick": 136, "action": "down", "x": 582, "y": 63},
+  {"tick": 137, "action": "up", "x": 582, "y": 63},
+  {"tick": 149, "action": "move", "x": 185, "y": 241},
+  {"tick": 150, "action": "down", "x": 185, "y": 241},
+  {"tick": 151, "action": "up", "x": 185, "y": 241},
+  {"tick": 163, "action": "move", "x": 237, "y": 357},
+  {"tick": 164, "action": "down", "x": 237, "y": 357},
+  {"tick": 165, "action": "up", "x": 237, "y": 357}
+]

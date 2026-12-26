@@ -13,7 +13,11 @@
 *.zip
 *.wav
 *.png
-!docs/*.png
+*.id4trace
+recomp_scripts.cpp
+*.raw
+*.mp4
+*.webm
 extracted/
 retail/
 POWERDS/

@@ -15,4 +15,4 @@ Bundled as 3.5-inch floppies inside Trendmasters' 1996 *Independence Day* (ID4) 
 | 9 | `f18.exe` | `id4p9` | F/A-18 Fighter Jet — *Top Secret* | 1,691,893 | 419 | 25 | 36 | 205 | 10 | 0 |
 | 10 | `bomber.exe` | `id4p10` | Alien Bomber — *Blast a Major City* | 1,844,189 | 398 | 42 | 57 | 111 | 7 | 8 |
 | 11 | `area51.exe` | `id4p11` | Area 51 — *Launch an Attacker* | 1,776,077 | 1,656 | 57 | 64 | 112 | 15 | 5 |
-| | **Total** | | **All 11 Mission Disks** | **19,321,789** | **9,061** | **696** | **927** | **1,397** | **191** | **94** |
+| | **Total** | | **All 11 Mission Disks** | **19,321,989** | **9,061** | **696** | **927** | **1,397** | **191** | **94** |

@@ -257,13 +257,14 @@ std::vector<ScoreFrame> decodeDirector4Score(const uint8_t* b, size_t sz) {
     while (pos + 2 <= sz) {
         uint16_t fsize = beU16(b, pos);
         if (fsize == 0) break;
-        size_t endPos = std::min(sz, pos + size_t(fsize));
+        if (fsize < 2 || fsize > sz - pos) return {};
+        size_t endPos = pos + fsize;
         pos += 2;
         while (pos + 4 <= endPos) {
             uint16_t dlen = beU16(b, pos);
             uint16_t doff = beU16(b, pos + 2);
             pos += 4;
-            if (pos + dlen > sz) break;
+            if (pos + dlen > endPos) return {};
             if (size_t(doff) + size_t(dlen) <= fb.size()) {
                 std::memcpy(fb.data() + doff, b + pos, dlen);
             } else if (doff < fb.size()) {
@@ -528,7 +529,7 @@ bool loadDirector4ProjectorBytes(const std::vector<uint8_t>& data, const std::st
         out.md5Tail5k = computeMd5Hex(data.data() + (data.size() - 5000), 5000);
     }
 
-    if (const DiskInfo* di = identifyDiskByData(data.data(), data.size(), pathHint)) {
+    if (const DiskInfo* di = matchDisk(data.size(), out.sha1Hex, out.md5Tail5k, pathHint).info) {
         out.diskNumber = di->diskNumber;
         out.diskSlug = di->slug;
         out.diskTitle = di->title;
@@ -573,7 +574,7 @@ bool loadDirector4ProjectorBytes(const std::vector<uint8_t>& data, const std::st
         error = "Missing imap chunk in " + pathHint;
         return false;
     }
-    uint32_t mmapOff = readU32(imapPos + 12);
+    size_t mmapOff = readU32(imapPos + 12);
 
     // Detect whether mmap offsets are RIFX-relative or file-absolute
     size_t mmapPos = movieBase + mmapOff;
@@ -598,6 +599,10 @@ bool loadDirector4ProjectorBytes(const std::vector<uint8_t>& data, const std::st
     uint16_t hdrSz = readU16(mbody);
     uint16_t entSz = readU16(mbody + 2);
     uint32_t usedRes = readU32(mbody + 8);
+    if (hdrSz < 12 || hdrSz > mmapLen || entSz < 12 || usedRes > (mmapLen - hdrSz) / entSz) {
+        error = "Invalid Director resource directory in " + pathHint;
+        return false;
+    }
 
     std::vector<RawChunk> chunks(usedRes);
     for (uint32_t i = 0; i < usedRes; ++i) {
@@ -634,7 +639,8 @@ bool loadDirector4ProjectorBytes(const std::vector<uint8_t>& data, const std::st
         }
     }
 
-    // Parse VWCF (config)
+    // Do not mistake MovieData's defaults for observations from the file.
+    bool foundConfig = false;
     for (const auto& c : chunks) {
         if ((c.tag == "VWCF" || c.tag == "DRCF") && c.body && c.size >= 48) {
             int16_t top = beI16(c.body, 4);
@@ -649,8 +655,14 @@ bool loadDirector4ProjectorBytes(const std::vector<uint8_t>& data, const std::st
             out.stageColor = c.body[27]; // uint16 stageColor low byte (255=black, 0=white)
             out.directorVersion = beU16(c.body, 36);
             out.defaultPalette = beI16(c.body, 44);
+            foundConfig = right > left && bottom > top;
             break;
         }
+    }
+
+    if (!foundConfig || out.directorVersion != 0x045d) {
+        error = "Expected a Director 4.04 stage configuration in " + pathHint;
+        return false;
     }
 
     // Parse VWLB (frame labels)
@@ -681,6 +693,11 @@ bool loadDirector4ProjectorBytes(const std::vector<uint8_t>& data, const std::st
             out.scoreFrames = decodeDirector4Score(c.body, c.size);
             break;
         }
+    }
+
+    if (out.scoreFrames.empty()) {
+        error = "Missing or invalid Director score in " + pathHint;
+        return false;
     }
 
     // Parse Lctx -> Lnam + Lscr
