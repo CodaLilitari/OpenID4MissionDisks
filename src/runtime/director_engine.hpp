@@ -30,6 +30,7 @@ public:
     void reset(const MovieData* movie);
     void setHeadless(bool headless) { headless_ = headless; }
     void setPumpCallback(std::function<void(bool presentStage)> cb) { pumpCb_ = std::move(cb); }
+    void setMouseWaitCallback(std::function<void()> cb) { mouseWaitCb_ = std::move(cb); }
 
     void registerStaticHandler(int scriptId, int handlerIdx, StaticHandlerFn fn);
     bool isUsingStaticRecomp() const { return !staticHandlers_.empty(); }
@@ -40,11 +41,13 @@ public:
 
     // Advance one Director frame step (enterFrame -> render -> exitFrame -> score advance)
     void stepFrame(double dtMs);
+    void stepMouseWait();
 
     // Input injection
     void onMouseMove(int x, int y);
     void onMouseDown(int x, int y, bool doubleClick = false);
     void onMouseUp(int x, int y);
+    void advanceInputWait();
     void setOptionDown(bool down) { optionDown_ = down; }
 
     // Accessors
@@ -60,6 +63,7 @@ public:
     double framePeriodMs() const { return 1000.0 / double(std::max(1, effectiveTempo())); }
     bool quitRequested() const { return quitRequested_; }
     bool isPaused() const { return paused_; }
+    bool waitingForInput() const { return waitingForInput_; }
     int totalFramesExecuted() const { return totalFramesExecuted_; }
     int totalHandlersExecuted() const { return totalHandlersExecuted_; }
     int totalStaticCalls() const { return totalStaticCalls_; }
@@ -118,6 +122,8 @@ private:
     int currentFrame_ = 1;
     bool frameJumped_ = false;
     bool paused_ = false;
+    bool waitingForInput_ = false;
+    bool consumeMouseUp_ = false;
     bool quitRequested_ = false;
     bool headless_ = false;
 
@@ -149,6 +155,7 @@ private:
     int loopIterCount_ = 0;
     bool passCalled_ = false;
     std::function<void(bool presentStage)> pumpCb_;
+    std::function<void()> mouseWaitCb_;
 
     // Telemetry
     int totalFramesExecuted_ = 0;

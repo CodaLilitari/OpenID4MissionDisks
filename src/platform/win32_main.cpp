@@ -207,6 +207,8 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 } else {
                     app.running = false;
                 }
+            } else if (wp == VK_SPACE && !app.inHub) {
+                app.engine.advanceInputWait();
             } else if (wp == 'R' && !app.inHub) {
                 app.pending = Action::Restart;
             } else if (wp == 'O') {
@@ -353,8 +355,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR cmdLine, int showCmd) {
         pumpMessages(app);
         if (!app.running || app.pending != Action::None) return;
         if (presentStage && !app.inHub) {
+            // updateStage is synchronous. A sleep here adds up on every redraw.
             presentWindow(app);
-            Sleep(2);
         } else {
             Sleep(1);
         }

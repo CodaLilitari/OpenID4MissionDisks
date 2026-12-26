@@ -6,9 +6,11 @@ The same player that drives the Linux and Windows applications can run without a
 
 ```sh
 R="$(mktemp -d)"
-python3 tools/id4_replay.py --runner "$B/id4_headless" record "$D/steve.exe" "$R/steve.id4trace" --events tests/inputs/steve.json --frames 176
-python3 tools/id4_replay.py --runner "$B/id4_headless_static" compare "$D/steve.exe" "$R/steve.id4trace"
+python3 tools/id4_replay.py --runner "$B/id4_headless" record "$D/steve.exe" "$R/steve-cockpit.id4trace" --events tests/inputs/steve-cockpit.json --frames 176
+python3 tools/id4_replay.py --runner "$B/id4_headless_static" compare "$D/steve.exe" "$R/steve-cockpit.id4trace"
 ```
+
+The [cockpit route](../tests/inputs/steve-cockpit.json) advances the three opening cards, then reuses the four clicks from [the original input file](../tests/inputs/steve.json). Running that file unchanged now spends its first three presses on the cards. For a sustained press or a drag, substitute [steve-hold.json](../tests/inputs/steve-hold.json) or [steve-drag.json](../tests/inputs/steve-drag.json) and use a fresh trace name. See the [Win16 comparison](disk5-reference.md) for the event landmarks.
 
 An input is a JSON object such as `{"tick":122,"action":"down","x":582,"y":63}`. Supply an array. Events run in list order within each tick, immediately before that numbered step. Tick zero captures the result of `startMovie`. The default seed is `490740118`, applied once before startup. Use `--seed` on record for another positive 32-bit seed. A replay never restores random state between steps.
 
@@ -19,7 +21,11 @@ The trace identifies the complete source file by SHA-1. A mismatched projector o
 ```sh
 python3 tools/id4_verify.py verify "$D" --require-all --json
 python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --trace-dir "$R" --frames 120
+mkdir "$R/advanced"
+python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --trace-dir "$R/advanced" --frames 120 --advance-waits
 ```
+
+By default a sweep sends no input. With `--advance-waits`, the interpreter records a center click just before the next step whenever a card is waiting. The compiled run replays that exact input list. Each disk's `wait_clicks` lists the event ticks. This lets the check reach more handlers without silently skipping input waits in the player.
 
 The sweep requires all eleven distinct verified inputs. Each disk must use both requested modes, match from startup through the last step, register the cataloged handler count and exercise compiled handlers with no fallback calls. A completely uniform run, loop-limit hit, unknown instruction or unresolved external call also fails the check. A uniform individual frame is allowed. `--trace-dir` is optional. Output files must be new.
 
@@ -28,6 +34,7 @@ Replay CLI status is 0 for success, 1 for input or runner errors and 2 for a com
 ## Read the observations
 
 - `tick` counts calls completed by the simulation. `frame` is a one-based Director score position that can loop or jump. The framebuffer describes the last render, which can precede a score advance.
+- The live state includes `waiting_for_input`. A score wait holds the rendered card until a new press. The simulation clock continues and `paused` remains a separate Lingo property. Version 1 trace fields are unchanged. Presses live in the event list, and tests check the wait flag directly on live observations.
 - The comparison covers the fields in [FIELDS](../tools/id4_replay.py), including tempo, pause and quit flags, RNG state, handler counts, diagnostic counters, mouse state, the clicked sprite channel, sound cast IDs and the stage checksum. `different_pixels` counts pixels differing from the top left. `frame_crc32` covers little-endian 32-bit ARGB pixels in scanline order.
 - The two sound fields are active cast IDs, with 0 for idle. No sound samples, graphics or game text are recorded. A checksum is a regression signal. It cannot establish a visual match to an unobserved original.
 - `unknown_opcodes` includes incomplete bytecode operands. `unresolved_calls` covers external names that did not resolve. Some built-ins return without performing an effect. See the [review](review-2026-12-26.md).
@@ -46,13 +53,23 @@ Send one JSON object per line. For example, in plain mode replace the path with 
 
 ```jsonl
 {"cmd":"load_disk","path":"/path/to/POWERDS/steve.exe","seed":490740118}
-{"cmd":"step_frames","count":120}
+{"cmd":"step_frames","count":15}
+{"cmd":"send_input","action":"click","x":320,"y":240}
+{"cmd":"step_frames","count":12}
+{"cmd":"send_input","action":"click","x":320,"y":240}
+{"cmd":"step_frames","count":12}
+{"cmd":"send_input","action":"click","x":320,"y":240}
+{"cmd":"step_frames","count":81}
 {"cmd":"send_input","action":"move","x":582,"y":63}
 {"cmd":"step_frames","count":1}
 {"cmd":"send_input","action":"down","x":582,"y":63}
+{"cmd":"step_frames","count":1}
 {"cmd":"read_state"}
 {"cmd":"send_input","action":"up","x":582,"y":63}
+{"cmd":"step_frames","count":1}
 ```
+
+For a hold, send `down`, then `move` or `step_frames` as needed and finally `up`. Only one left button can be down. A handler that polls the button stays active during a hold. Reads and captures are available. Steps advance the headless clock and mixer without recursively running a score frame. Closing the pipe releases the hold. Atomic `click` and `double` supply both edges immediately.
 
 | Tool | Arguments | Behavior |
 | --- | --- | --- |

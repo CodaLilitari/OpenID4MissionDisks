@@ -32,6 +32,8 @@ void DirectorEngine::reset(const MovieData* movie) {
     currentFrame_ = 1;
     frameJumped_ = false;
     paused_ = false;
+    waitingForInput_ = false;
+    consumeMouseUp_ = false;
     quitRequested_ = false;
     scoreTempo_ = movie ? std::max(1, movie->defaultTempo) : 12;
     puppetTempo_ = 0;
@@ -105,6 +107,10 @@ void DirectorEngine::enterCurrentScoreFrame(bool jumped) {
     }
     stage_.applyScoreFrame(sf, true);
     triggerScoreSounds(sf, jumped);
+    // A Director 4 input wait holds this card until a fresh press. The score
+    // retains its previous frame rate. Do not conflate this with Lingo pause.
+    waitingForInput_ = sf.tempo == 128;
+    if (waitingForInput_) stage_.render(fieldTexts_);
 }
 
 void DirectorEngine::triggerScoreSounds(const ScoreFrame& sf, bool jumped) {
@@ -142,6 +148,12 @@ void DirectorEngine::stepFrame(double dtMs) {
             lastActivityMs_ = clockMs_;
             runTimeoutScript();
         }
+    }
+
+    if (waitingForInput_) {
+        // Time, sound and timeouts continue. Do not re-enter the card or its scripts.
+        ++totalFramesExecuted_;
+        return;
     }
 
     frameJumped_ = false;
@@ -183,12 +195,24 @@ void DirectorEngine::onMouseMove(int x, int y) {
     }
 }
 
+void DirectorEngine::advanceInputWait() {
+    if (!waitingForInput_) return;
+    waitingForInput_ = false;
+    lastActivityMs_ = clockMs_;
+}
+
 void DirectorEngine::onMouseDown(int x, int y, bool doubleClick) {
     mouseX_ = std::clamp(x, 0, stage_.width() - 1);
     mouseY_ = std::clamp(y, 0, stage_.height() - 1);
     mouseDown_ = true;
     doubleClick_ = doubleClick;
     lastActivityMs_ = clockMs_;
+    consumeMouseUp_ = waitingForInput_;
+    if (waitingForInput_) {
+        clickOn_ = draggedChannel_ = 0;
+        advanceInputWait();
+        return;
+    }
 
     int hit = stage_.hitTest(mouseX_, mouseY_);
     clickOn_ = hit;
@@ -207,6 +231,11 @@ void DirectorEngine::onMouseUp(int x, int y) {
     mouseDown_ = false;
     draggedChannel_ = 0;
     lastActivityMs_ = clockMs_;
+    // A release may arrive on a different card, even over another control.
+    if (consumeMouseUp_ || waitingForInput_) {
+        consumeMouseUp_ = false;
+        return;
+    }
 
     int hit = stage_.hitTest(mouseX_, mouseY_);
     if (hit == 0) hit = clickOn_;
@@ -267,12 +296,19 @@ void DirectorEngine::runTimeoutScript() {
     callExt(s, {}, false);
 }
 
+void DirectorEngine::stepMouseWait() {
+    // A headless step during a synchronous mouse handler advances time without
+    // recursively dispatching enterFrame or replacing the script's stage.
+    const double dt = framePeriodMs();
+    clockMs_ += dt;
+    audio_.advanceHeadless(dt);
+    ++totalFramesExecuted_;
+}
+
 void DirectorEngine::pumpWaitTick(bool presentStage) {
     if (headless_) {
         clockMs_ += 1000.0 / 60.0;
         audio_.advanceHeadless(1000.0 / 60.0);
-        // Release synthetic mouse press after a few wait ticks so `repeat while the stillDown` exits cleanly
-        if (mouseDown_ && loopIterCount_ > 4) mouseDown_ = false;
     } else if (pumpCb_) {
         pumpCb_(presentStage);
         clockMs_ += 1000.0 / 60.0;
@@ -414,7 +450,18 @@ LVal DirectorEngine::getTheBuiltin(const std::string& lowerName) {
     if (lowerName == "mouseh") return LVal::makeInt(mouseX_);
     if (lowerName == "mousev") return LVal::makeInt(mouseY_);
     if (lowerName == "mousedown" || lowerName == "stilldown") {
-        if (loopIterCount_ > 0) pumpWaitTick(false);
+        if (loopIterCount_ > 0 && headless_ && mouseDown_) {
+            // Only a separate down command has a future release. Atomic
+            // click/double commands supply both edges in the same call.
+            if (mouseWaitCb_) {
+                mouseWaitCb_();
+                loopIterCount_ = 0;  // the client supplied another event or tick
+            } else {
+                mouseDown_ = false;
+            }
+        } else if (loopIterCount_ > 0) {
+            pumpWaitTick(false);
+        }
         return LVal::makeBool(mouseDown_);
     }
     if (lowerName == "doubleclick") return LVal::makeBool(doubleClick_);

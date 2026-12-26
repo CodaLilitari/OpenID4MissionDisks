@@ -8,7 +8,8 @@ import sys
 import tempfile
 import unittest
 
-from test_d4_loader import ROOT, build_scripted_projector
+from test_d4_loader import ROOT, build_polling_projector, build_scripted_projector
+from id4_replay import Session
 
 
 @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("make") and shutil.which("g++"),
@@ -75,6 +76,20 @@ class TestStaticDispatch(unittest.TestCase):
         renamed.write_bytes(build_scripted_projector())
         self.compile(renamed)
         self.check_dispatch(renamed, static=True)
+
+        # The compiled handler must stay live while servicing the control pipe.
+        renamed.write_bytes(build_polling_projector())
+        self.compile(renamed)
+        with Session(self.build / "id4_headless_static", renamed) as s:
+            self.assertEqual(s.state["mode"], "static")
+            self.assertTrue(s.send_input("down", 10, 20)["mouse_down"])
+            self.assertEqual(s.step(40)["frame"], 1)
+            self.assertTrue(s.send_input("move", 90, 50)["mouse_down"])
+            released = s.send_input("up", 90, 50)
+            self.assertFalse(released["mouse_down"])
+            self.assertEqual((released["handlers"], released["static_calls"]), (3, 3))
+            self.assertEqual(s.step()["frame"], 2)
+
         previous = self.generated.read_bytes()
         for bytecode in (b"\x1e", b"\x41"):  # unsupported opcode, truncated operand
             with self.subTest(bytecode=bytecode):

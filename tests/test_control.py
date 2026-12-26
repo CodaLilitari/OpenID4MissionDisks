@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from test_d4_loader import ROOT, build_scripted_projector
+from test_d4_loader import ROOT, build_polling_projector, build_scripted_projector
 from id4_replay import DEFAULT_RUNNER, record
 
 
@@ -64,6 +64,28 @@ class ControlTest(unittest.TestCase):
             self.assertEqual(row["result"]["isError"], i in (0, 6, 7, 8))
             self.assertEqual(row["result"]["structuredContent"], plain[i])
             self.assertEqual(json.loads(row["result"]["content"][0]["text"]), plain[i])
+
+    def test_hold_and_release_through_both_protocols(self):
+        self.disk.write_bytes(build_polling_projector())
+        requests = [
+            {"cmd": "load_disk", "path": str(self.disk)},
+            {"cmd": "send_input", "action": "down", "x": 10, "y": 20},
+            {"cmd": "step_frames", "count": 40},
+            {"cmd": "send_input", "action": "move", "x": 90, "y": 50},
+            {"cmd": "send_input", "action": "up", "x": 90, "y": 50},
+            {"cmd": "step_frames", "count": 1},
+        ]
+        plain = self.run_lines("--json-control", requests)
+        self.assertEqual([r["mouse_down"] for r in plain], [False, True, True, True, False, False])
+        self.assertEqual((plain[3]["tick"], plain[3]["frame"], plain[3]["mouse_x"]), (40, 1, 90))
+        self.assertEqual((plain[5]["tick"], plain[5]["frame"], plain[5]["handlers"]), (41, 2, 3))
+        rpc = self.run_lines("--mcp", [
+            dict(jsonrpc="2.0", id=i, method="tools/call",
+                 params={"name": req["cmd"], "arguments": {k: v for k, v in req.items() if k != "cmd"}})
+            for i, req in enumerate(requests)
+        ])
+        self.assertEqual([r["result"]["structuredContent"] for r in rpc], plain)
+        self.assertFalse(any(r["result"]["isError"] for r in rpc))
 
     def test_handshake_notifications_and_recovery(self):
         rows = self.run_lines("--mcp", [

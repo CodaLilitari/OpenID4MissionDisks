@@ -74,6 +74,7 @@ void state(id4::DirectorEngine& e) {
               << ",\"score_frames\":" << m.scoreFrames.size() << ",\"scripts\":" << m.scripts.size()
               << ",\"tick\":" << e.totalFramesExecuted() << ",\"frame\":" << e.currentFrame()
               << ",\"tempo\":" << e.effectiveTempo() << ",\"paused\":" << e.isPaused()
+              << ",\"waiting_for_input\":" << e.waitingForInput()
               << ",\"quit\":" << e.quitRequested() << ",\"rng\":" << e.rng().getSeed()
               << ",\"handlers\":" << e.totalHandlersExecuted() << ",\"distinct_handlers\":" << e.distinctHandlers()
               << ",\"loop_limits\":" << e.loopLimitHits()
@@ -97,10 +98,23 @@ bool inside(const id4::Stage& s, int x, int y) {
 
 // Small private pipe protocol for tools/id4_control.py. The parent handles
 // JSON, MCP, file selection and isolated comparisons. No command evaluates code.
-void serve(id4::DirectorEngine& e, const std::string& outDir) {
-    state(e);
+struct ControlPipe {
+    id4::DirectorEngine& e;
+    const std::string& outDir;
+    int steps = 0;
+
+    bool next(bool inMouseHandler);
+};
+
+// A Lingo handler polling the button can service this same pipe until the
+// client releases it. Keep the original handler on the stack in both modes.
+bool ControlPipe::next(bool inMouseHandler) {
+    if (!std::cin) return false;
+    if (e.quitRequested()) steps = 0;
+    if (steps == 0) state(e);
     std::string line;
-    while (std::getline(std::cin, line)) {
+    while (steps == 0) {
+        if (!std::getline(std::cin, line)) return false;
         std::istringstream in(line);
         std::string action, extra;
         int x, y, count;
@@ -118,20 +132,36 @@ void serve(id4::DirectorEngine& e, const std::string& outDir) {
             std::cout << "{\"error\":\"Movie has ended\"}" << std::endl;
             continue;
         } else if (action == "step" && in >> count && !(in >> extra) && count >= 1 && count <= 10000) {
-            for (int i = 0; i < count && !e.quitRequested(); ++i) e.stepFrame(e.framePeriodMs());
+            steps = count;
+            break;
         } else if ((action == "move" || action == "down" || action == "up" ||
                     action == "click" || action == "double") &&
                    in >> x >> y && !(in >> extra) && inside(e.stage(), x, y)) {
             if (action == "move") e.onMouseMove(x, y);
-            else if (action == "down") e.onMouseDown(x, y);
             else if (action == "up") e.onMouseUp(x, y);
-            else click(e, x, y, action == "double");
+            else if (inMouseHandler || e.mouseDown()) {
+                std::cout << "{\"error\":\"Release the held button first\"}" << std::endl;
+                continue;
+            } else if (action == "down") {
+                e.setMouseWaitCallback([this] {
+                    if (!next(true)) e.onMouseUp(e.mouseX(), e.mouseY());
+                });
+                e.onMouseDown(x, y);
+                e.setMouseWaitCallback({});
+            } else {
+                click(e, x, y, action == "double");
+            }
+            return true;
         } else {
             std::cout << "{\"error\":\"Invalid command or stage coordinates\"}" << std::endl;
             continue;
         }
         state(e);
     }
+    --steps;
+    if (inMouseHandler) e.stepMouseWait();
+    else e.stepFrame(e.framePeriodMs());
+    return true;
 }
 
 bool run(const std::string& path, const Options& o) {
@@ -146,7 +176,8 @@ bool run(const std::string& path, const Options& o) {
     engine.rng().setSeed(o.seed);
     engine.startMovie();
     if (o.stdio) {
-        serve(engine, o.outDir);
+        ControlPipe pipe{engine, o.outDir};
+        while (pipe.next(false)) {}
         return true;
     }
     if (o.click && !inside(engine.stage(), o.x, o.y)) {

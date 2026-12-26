@@ -144,7 +144,9 @@ int main(int argc, char** argv) {
     SDL_Window* win = SDL_CreateWindow("OpenID4MissionDisks", SDL_WINDOWPOS_CENTERED,
                                        SDL_WINDOWPOS_CENTERED, kStageW, kStageH,
                                        SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN);
-    SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : nullptr;
+    // The score sets the frame rate. A script can call updateStage dozens
+    // of times within one event, without waiting for a refresh each time.
+    SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED) : nullptr;
     if (win && !ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
     SDL_Texture* tex = nullptr;
     // SDL scales mouse events into this logical coordinate space before polling.
@@ -218,9 +220,11 @@ int main(int argc, char** argv) {
     };
 
     // Script waits also pump events. Only the outer loop may replace live script data.
+    bool needsPresent = true;
     auto pumpEvents = [&](bool presentStage) {
         SDL_Event ev;
         while (running && pending == Action::None && SDL_PollEvent(&ev)) {
+            needsPresent = true;
             if (ev.type == SDL_QUIT) {
                 running = false;
                 engine.callExt("quit", {}, false);
@@ -231,6 +235,8 @@ int main(int argc, char** argv) {
                     } else {
                         running = false;
                     }
+                } else if (ev.key.keysym.sym == SDLK_SPACE && !inHub) {
+                    engine.advanceInputWait();
                 } else if (ev.key.keysym.sym == SDLK_r && !inHub) {
                     pending = Action::Restart;
                 } else if (ev.key.keysym.sym >= SDLK_F1 && ev.key.keysym.sym <= SDLK_F11) {
@@ -278,7 +284,6 @@ int main(int argc, char** argv) {
         if (!running || pending != Action::None) return;
         if (presentStage && !inHub) {
             presentFb(engine.stage().framebuffer());
-            SDL_Delay(2);
         } else if (!inHub) {
             SDL_Delay(1);
         }
@@ -317,6 +322,7 @@ int main(int argc, char** argv) {
             }
             lastTicks = SDL_GetTicks64();
             accumMs = 0.0;
+            needsPresent = true;
             continue;
         }
 
@@ -331,6 +337,7 @@ int main(int argc, char** argv) {
                 accumMs -= period;
                 if (accumMs > period * 2.0) accumMs = 0.0;
                 engine.stepFrame(period);
+                needsPresent = true;
                 if (!running || pending != Action::None) continue;
                 if (engine.quitRequested()) {
                     if (!discovered.empty() && !singleFileMode) {
@@ -340,7 +347,10 @@ int main(int argc, char** argv) {
                     }
                 }
             }
-            if (!inHub) presentFb(engine.stage().framebuffer());
+            if (!inHub && needsPresent) {
+                presentFb(engine.stage().framebuffer());
+                needsPresent = false;
+            }
             SDL_Delay(4);
         }
     }

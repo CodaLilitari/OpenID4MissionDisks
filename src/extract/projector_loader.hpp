@@ -108,7 +108,7 @@ struct ScoreSprite {
 };
 
 struct ScoreFrame {
-    uint8_t tempo = 0;      // 1..120 = FPS; >=128 = special wait
+    uint8_t tempo = 0;      // 1..120 = FPS, 128 = wait for a fresh press
     uint8_t transType = 0;
     uint16_t transDurationMs = 0;
     uint8_t transChunkSize = 0;

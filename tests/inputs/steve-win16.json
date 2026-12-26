@@ -1,0 +1,23 @@
+{
+  "projector_sha256": "2ce7b5aba04e5a77a2ff2c4d8229019dfce6b733b4f4af4b29f462c5c5e097bf",
+  "cards_rgb_sha256_excluding_row_zero": [
+    "5ae0cba8db7228e79e1fdbc88b7ae3559c42c26cbf615913a7f7808a2ef14acc",
+    "5b127ecdc243b4fe056c6f7b9f11dd7dba06d8bcd3921f49552bcdc7ab82e8a9",
+    "d4cdfa2d11a78138dd9e184ac223dc2c90cb248aaf36180b808744a4126f5981"
+  ],
+  "cockpit": {
+    "rect": [320, 112, 432, 160],
+    "rgb_sha256": "a27232849e61de842a953d3ff1422be94193c1cdefc8d7e019978655652702c4"
+  },
+  "note": {
+    "rect": [112, 163, 283, 334],
+    "changed_pixels": 29219,
+    "mask_sha256": "c9416304c9f24ea3085dc6d57147c4fb4aeea27f211daeac3b13437aad4d1bdb",
+    "held_rgb_sha256": "fc52acdd0a9c85d922f80c0ae4c829be5ab61620302ecf9e59cf647c7437331c"
+  },
+  "panel": {
+    "rect": [397, 371, 640, 480],
+    "changed_pixels": 20478,
+    "mask_sha256": "8f2b0bad3caaedbc4acddaeafbe9d17115a6d6b68d3cc21d3c73582946caa772"
+  }
+}

@@ -16,11 +16,12 @@ sys.path.insert(0, str(ROOT / "tools"))
 import id4_verify  # noqa: E402
 
 
-def build_synthetic_d4_projector(extra_chunks: tuple[tuple[bytes, bytes], ...] = ()) -> bytes:
+def build_synthetic_d4_projector(extra_chunks: tuple[tuple[bytes, bytes], ...] = (),
+                                 *, tempos: tuple[int, ...] = (), first_sprite: bytes = b"") -> bytes:
     """Construct a minimal synthetic Win16-prefixed Director 4.04 XFIR/39VM binary."""
     prefix = b"MZ" + b"\x00" * 62  # 64-byte stub
 
-    # Build chunks: VWCF (80 bytes), VWLB (1 label), VWSC (1 frame)
+    # Build chunks: VWCF (80 bytes), VWLB (1 label), VWSC (one frame by default)
     vwcf = bytearray(80)
     struct.pack_into(">HHhhhh", vwcf, 0, 80, 0x163C, 0, 0, 480, 640)
     vwcf[16] = 12
@@ -32,8 +33,16 @@ def build_synthetic_d4_projector(extra_chunks: tuple[tuple[bytes, bytes], ...] =
     vwlb = struct.pack(">HHHHH", 1, 1, 0, 0, len(lbl)) + lbl
 
     vwsc = bytearray(20)
-    struct.pack_into(">II", vwsc, 0, 24, 20)
-    vwsc += struct.pack(">H", 2) + struct.pack(">H", 0)
+    if first_sprite:
+        assert len(first_sprite) == 20
+        vwsc += struct.pack(">HHH", 26, 20, 40) + first_sprite
+    for tempo in tempos:
+        # Patch the tempo byte and clear the transition type in the main channel.
+        vwsc += struct.pack(">HHHBB", 8, 2, 4, tempo, 0)
+    if not tempos and not first_sprite:
+        vwsc += struct.pack(">H", 2)
+    vwsc += struct.pack(">H", 0)
+    struct.pack_into(">II", vwsc, 0, len(vwsc), 20)
 
     movie_base = len(prefix)
     # Layout: XFIR(12) + imap(8+24) + VWCF + VWLB + VWSC + mmap
@@ -79,20 +88,33 @@ def build_synthetic_d4_projector(extra_chunks: tuple[tuple[bytes, bytes], ...] =
     return bytes(out)
 
 
-def build_scripted_projector(bytecode: bytes = b"\x03\x01") -> bytes:
-    """One startMovie handler, returning zero by default. No retail data."""
+def build_scripted_projector(bytecode: bytes = b"\x03\x01", *,
+                             handlers: tuple[tuple[bytes, bytes], ...] = (),
+                             tempos: tuple[int, ...] = ()) -> bytes:
+    """One movie script, returning zero from startMovie by default. No retail data."""
     lctx = bytearray(44)
     struct.pack_into(">I", lctx, 8, 1)
     struct.pack_into(">HH", lctx, 16, 36, 8)
     struct.pack_into(">I", lctx, 32, 6)  # Lnam
     struct.pack_into(">I", lctx, 40, 7)  # Lscr
-    lnam = bytes(16) + struct.pack(">HH", 20, 1) + b"\x0astartMovie"
-    lscr = bytearray(92 + 42)
-    struct.pack_into(">HI", lscr, 72, 1, 92)  # one 42-byte handler record
-    struct.pack_into(">II", lscr, 92 + 4, len(bytecode), len(lscr))
+    entries = ((b"startMovie", bytecode), *handlers)
+    lnam = bytes(16) + struct.pack(">HH", 20, len(entries))
+    lscr = bytearray(92 + 42 * len(entries))
+    struct.pack_into(">HI", lscr, 72, len(entries), 92)
+    for idx, (name, code) in enumerate(entries):
+        lnam += bytes([len(name)]) + name
+        struct.pack_into(">HxxII", lscr, 92 + 42 * idx, idx, len(code), len(lscr))
+        lscr += code
     return build_synthetic_d4_projector((
-        (b"Lctx", bytes(lctx)), (b"Lnam", lnam), (b"Lscr", bytes(lscr) + bytecode)
-    ))
+        (b"Lctx", bytes(lctx)), (b"Lnam", lnam), (b"Lscr", bytes(lscr))
+    ), tempos=tempos)
+
+
+def build_polling_projector() -> bytes:
+    # Read mouseDown (name 1), exit on false, otherwise jump back to the read.
+    polling = b"\x5f\x01\x55\x04\x54\x04\x01"
+    return build_scripted_projector(
+        handlers=((b"mouseDown", polling), (b"mouseUp", b"\x01")), tempos=(10, 20, 30))
 
 
 class TestDirector4Parser(unittest.TestCase):

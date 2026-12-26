@@ -11,7 +11,7 @@ import tempfile
 import unittest
 import zlib
 
-from test_d4_loader import ROOT, build_scripted_projector
+from test_d4_loader import ROOT, build_polling_projector, build_scripted_projector, build_synthetic_d4_projector
 import id4_replay as replay
 
 
@@ -53,6 +53,98 @@ class TestReplay(unittest.TestCase):
         self.assertTrue(report["matched"])
         self.assertEqual(report["matched_steps"], 4)
         self.assertIsNone(report["first_difference"])
+
+    def test_staggered_shape_pattern_three(self):
+        # One white, borderless 8x8 rectangle on black. Cast slot 1 uses chunk 6.
+        shape = struct.pack(">BBHhhhhH5B", 8, 0, 1, 0, 0, 8, 8, 3, 0, 255, 1, 0, 0)
+        chunks = ((b"CAS*", struct.pack(">I", 6)), (b"CASt", struct.pack(">HI", len(shape), 0) + shape))
+        sprite = struct.pack(">6BHhhhh4x", 0, 1, 0, 255, 0, 0, 1, 0, 0, 8, 8)
+        self.disk.write_bytes(build_synthetic_d4_projector(chunks, first_sprite=sprite))
+        black, white = b"\0\0\0\xff", b"\xff" * 4
+        even = (black + white * 3) * 2 + black * 632
+        odd = (white * 2 + black + white) * 2 + black * 632
+        expected = (even + odd) * 4 + black * (472 * 640)
+        with replay.Session(RUNNER, self.disk) as s:
+            self.assertEqual(s.state["different_pixels"], 48)
+            self.assertEqual(s.state["frame_crc32"], zlib.crc32(expected))
+
+    def test_score_wait_requires_a_new_press_for_each_card(self):
+        self.disk.write_bytes(build_synthetic_d4_projector(tempos=(4, 128, 0, 128, 30, 0)))
+        with replay.Session(RUNNER, self.disk) as s:
+            # An earlier press, movement and release cannot dismiss a later wait.
+            s.send_input("down", 1, 2)
+            state = s.step(120)
+            self.assertEqual((state["tick"], state["frame"], state["tempo"]), (120, 2, 4))
+            self.assertTrue(state["waiting_for_input"])
+            self.assertFalse(state["paused"])
+            s.send_input("move", 3, 4)
+            s.send_input("up", 3, 4)
+            self.assertEqual(s.step(2)["frame"], 2)
+            self.assertFalse(s.send_input("down", 3, 4)["waiting_for_input"])
+            state = s.step(30)
+            self.assertEqual(state["frame"], 4)
+            self.assertTrue(state["waiting_for_input"])
+            self.assertTrue(state["mouse_down"])
+            for action in ("down", "click", "double"):
+                with self.assertRaisesRegex(ValueError, "Release"):
+                    s.send_input(action, 3, 4)
+                self.assertEqual(s.request("read"), state)
+            s.send_input("up", 3, 4)
+            self.assertEqual(s.step(20)["frame"], 4)
+            s.send_input("click", 4, 5)
+            state = s.step()
+            self.assertEqual((state["frame"], state["tempo"]), (5, 30))
+            self.assertFalse(state["waiting_for_input"])
+            self.assertEqual(s.step(10)["frame"], 2)  # wrapping re-arms the wait
+
+    def test_wait_on_first_frame_and_replay(self):
+        self.disk.write_bytes(build_synthetic_d4_projector(tempos=(128, 128, 30)))
+        inputs = [dict(tick=t, action="click", x=20, y=30) for t in (3, 7)]
+        trace = replay.record(RUNNER, self.disk, 7, inputs)
+        self.assertEqual([r["frame"] for r in trace["states"]], [1, 1, 1, 2, 2, 2, 2, 3])
+        self.assertTrue(replay.compare(RUNNER, self.disk, trace)["matched"])
+        automatic = replay.record(RUNNER, self.disk, 3, [], advance_waits=True)
+        clicks = [dict(tick=t, action="click", x=320, y=240) for t in (1, 2)]
+        self.assertEqual(automatic["events"], clicks)
+        self.assertEqual(automatic, replay.record(RUNNER, self.disk, 3, clicks))
+        self.assertTrue(replay.compare(RUNNER, self.disk, automatic)["matched"])
+        with self.assertRaises(ValueError):
+            replay.record(RUNNER, self.disk, 7, inputs, advance_waits=True)
+
+    def test_wait_does_not_pass_the_press_or_its_release_to_movie_handlers(self):
+        handlers = ((b"mouseDown", b"\x01"), (b"mouseUp", b"\x01"))
+        self.disk.write_bytes(build_scripted_projector(handlers=handlers, tempos=(128, 12, 0)))
+        with replay.Session(RUNNER, self.disk) as s:
+            self.assertEqual(s.state["handlers"], 1)
+            s.send_input("down", 30, 40)
+            s.step()
+            self.assertEqual(s.send_input("up", 10, 20)["handlers"], 1)
+            self.assertEqual(s.send_input("click", 10, 20)["handlers"], 3)
+
+    def test_held_mouse_handler_accepts_commands_until_real_release(self):
+        self.disk.write_bytes(build_polling_projector())
+        with replay.Session(RUNNER, self.disk) as s:
+            press = s.send_input("down", 10, 20)
+            self.assertTrue(press["mouse_down"])
+            self.assertEqual(s.request("read"), press)
+            self.assertEqual(s.capture(self.root / "held.png")["tick"], 0)
+            with self.assertRaises(ValueError):
+                s.send_input("down", 10, 20)
+            self.assertEqual(s.request("read"), press)
+            held = s.step(40)
+            self.assertEqual((held["tick"], held["frame"], held["mouse_down"]), (40, 1, True))
+            self.assertEqual(s.send_input("move", 90, 50)["mouse_x"], 90)
+            self.assertTrue(s.step()["mouse_down"])
+            release = s.send_input("up", 90, 50)
+            self.assertFalse(release["mouse_down"])
+            self.assertEqual(release["handlers"], 3)
+            self.assertEqual(s.step()["frame"], 2)
+            for action in ("click", "double"):
+                final = s.send_input(action, 10, 20)
+                self.assertFalse(final["mouse_down"])
+                self.assertEqual(final["loop_limits"], 0)
+            self.assertTrue(s.send_input("down", 10, 20)["mouse_down"])
+        self.assertEqual(s.proc.returncode, 0)  # EOF during a wait must unwind too.
 
     def test_first_difference_including_initial_state(self):
         trace = replay.record(RUNNER, self.disk, 4, self.events)

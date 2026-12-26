@@ -10,11 +10,11 @@ A native Windows x64 and Linux player for the eleven 1996 Trendmasters *Independ
 | --- | --- |
 | Identify the installed files | 11 distinct executables verified against the [catalog](data/known-files.json) |
 | Translate the complete set | 696 scripts, 927 handlers and 25,462 instructions emitted |
-| Compare interpreted and compiled runs | Startup and 120 steps per disk agreed on Linux and Windows. The 1,320 steps exercised 70 distinct handlers. |
-| Test mouse input | A [four-click sequence](tests/inputs/steve.json) on disk 5 matched for 176 steps across both builds on both systems. |
-| Compare with the original Win16 player | Open. The two builds can agree even when the shared runtime is wrong. |
+| Compare interpreted and compiled runs | Both modes agreed over 1,320 steps per sweep on Linux and Windows. Idle playback reached 48 distinct handlers. Recording 13 presses at input waits reached 70. |
+| Test mouse input | Disk 5 has a [cockpit route](tests/inputs/steve-cockpit.json), [hold](tests/inputs/steve-hold.json) and [drag](tests/inputs/steve-drag.json). Each matched for 176 steps across both modes and systems. |
+| Compare with the original Win16 player | [Disk 5 under Wine](docs/disk5-reference.md) confirmed three opening waits and the note's behavior. The panel footprint matches. Timing, some pixels and audio remain open. |
 
-The [review](docs/review-2026-12-26.md) lists the exact observations and gaps. See the [handoff](docs/handoff.md) for the next test and the [roadmap](docs/roadmap.md) for priorities. Interactive completion, audio fidelity, cursor changes and transitions remain open.
+The [initial review](docs/review-2026-12-26.md) describes the earlier baseline. See the [handoff](docs/handoff.md) for the next test and the [roadmap](docs/roadmap.md) for priorities. Completing each disk, cursor changes and transitions remain open.
 
 ## Bring your own disks
 
@@ -35,7 +35,7 @@ On Windows, pass the folder or one executable to `OpenID4MissionDisks.exe`. You 
 .\OpenID4MissionDisks.exe "C:\Games\ID4\POWERDS"
 ```
 
-On Linux, use a C++20 compiler, GNU Make, pkg-config and the SDL2 development headers. Python 3.10+ runs the tools and tests without additional packages. The following examples use an external build folder. Choose a build path without spaces.
+On Linux, use a C++20 compiler, GNU Make, pkg-config and the SDL2 development headers. Python 3.10+ runs the tools and synthetic tests with the standard library. The optional comparison with Win16 observations also uses Pillow. The following examples use an external build folder. Choose a build path without spaces.
 
 ```sh
 B="$HOME/id4-build"
@@ -44,7 +44,7 @@ make -j2 BUILD_DIR="$B" linux headless
 "$B/OpenID4MissionDisks" "$D"
 ```
 
-Use the mouse for clicks, hover and dragging. **F1** through **F11** select available disks. **R** restarts the active movie. **Esc** returns to the hub or exits from the hub.
+Use the mouse for clicks, hover and dragging. **Left-click or tap Space** once per opening card. Disk 5 has three before the cockpit. **F1** through **F11** select available disks. **R** restarts the active movie. **Esc** returns to the hub or exits from the hub.
 
 ### Build Windows binaries or compile your own scripts
 
@@ -65,9 +65,10 @@ make BUILD_DIR="$B" test
 ID4_POWERDS_DIR="$D" make BUILD_DIR="$B" test
 "$B/id4_headless" --all "$D" --frames 120 --json
 python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static"
+python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --advance-waits
 ```
 
-The first command uses synthetic movies. The second also checks local disks against recorded regression hashes. The final command compares all eleven movies, step by step. [Replay instructions and the JSON/MCP interface](docs/traces.md) cover scripted input, private PNGs, first differences and coverage.
+The first command uses synthetic movies. The second also checks local disks against recorded regression hashes. The sweeps compare all eleven movies step by step, first with no input and then with recorded presses at waits. [Replay instructions and the JSON/MCP interface](docs/traces.md) cover scripted input, private PNGs, first differences and coverage.
 
 ## Mission Disk catalog
 
@@ -95,7 +96,7 @@ Read [AGENTS.md](AGENTS.md). Leave original executables, floppy images, generate
 
 - **Andrei Kiralv** leads the project.
 - **Vespera (Antigravity, Google DeepMind)** investigated Director 4.04 across all 11 Mission Disks and built the clean-room projector loader, ahead-of-time Lingo-to-C++20 recompiler, native runtime, Linux and Windows front ends and verification harness.
-- **Coda (Codex, OpenAI)** reviewed the native player, corrected disk identification and build behavior, and added headless controls, replay comparisons, tests and documentation.
+- **Coda (Codex, OpenAI)** reviewed the native player, corrected disk identification and build behavior, added headless controls and replay tests, and compared Disk 5 with the Win16 player to correct input waits and rendering.
 
 ## Licence
 

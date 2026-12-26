@@ -391,6 +391,11 @@ bool Stage::within(int chA, int chB) const {
 void Stage::blendPixel(int x, int y, uint32_t srcRgb, uint8_t ink, uint8_t blendAmount, uint8_t alpha255) {
     if (x < 0 || x >= width_ || y < 0 || y >= height_) return;
     size_t idx = size_t(y) * size_t(width_) + size_t(x);
+    // The caller already skipped the transparent pixels for these inks.
+    if (alpha255 == 255 && (ink == 0 || ink == 1 || ink == 8 || ink == 36)) {
+        fb_[idx] = 0xFF000000u | srcRgb;
+        return;
+    }
     uint32_t dst = fb_[idx];
     int sr = int((srcRgb >> 16) & 0xFFu);
     int sg = int((srcRgb >> 8) & 0xFFu);
@@ -458,7 +463,7 @@ void Stage::drawBitmap(const BitmapData& bm, const RuntimeSprite& sp, int dstX, 
         if (sy < 0 || sy >= bm.height) continue;
         size_t rowOff = size_t(sy) * size_t(bm.width);
         for (int px = x0; px < x1; ++px) {
-            int sx = ((px - dstX) * bm.width) / dstW;
+            int sx = dstW == bm.width ? px - dstX : ((px - dstX) * bm.width) / dstW;
             if (sx < 0 || sx >= bm.width) continue;
             size_t pidx = rowOff + size_t(sx);
             uint8_t pval = bm.pixels[pidx];
@@ -525,7 +530,7 @@ void Stage::drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, in
             case 0: return false;                                            // hollow
             case 1: return true;                                             // solid foreground
             case 2: return false;                                            // solid background (transparent under ink 36)
-            case 3: return !(((px & 1) == 0) && ((py & 1) == 0));            // 75% foreground stipple
+            case 3: return (px & 3) != ((py & 1) * 2);                      // 75%, stagger holes by two pixels
             case 4: return ((px + py) & 1) == 0;                             // 50% checkerboard
             case 5: return ((px & 1) == 0) && ((py & 1) == 0);               // 25% foreground stipple
             case 6: return ((px & 3) == ((py & 3) ^ 2)) && ((py & 1) == 0);  // light stipple (~12.5%)

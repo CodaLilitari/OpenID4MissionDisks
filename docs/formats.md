@@ -23,6 +23,7 @@ All 11 disks share an 80-byte `VWCF` chunk:
 - Default palette: `-1` (`System - Mac`), with 4 score frames across the collection switching to `-7` (`Metallic`)
 - Stage color index: `255` (black; index `0` is white)
 - Default tempo: `4`–`14` FPS depending on disk, overridden dynamically by the score tempo channel and `puppetTempo`.
+- A tempo byte of `128` waits for a fresh press while retaining the previous frame rate. See the [Disk 5 observations](disk5-reference.md). Other special tempo bytes still need independent checks.
 
 ## 3. Cast Members (`CAS*`, `CASt`, `KEY*`)
 
