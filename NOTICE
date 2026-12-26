@@ -1,0 +1,28 @@
+OpenID4MissionDisks
+Copyright 2026 Andrei Kiralv
+
+OpenID4MissionDisks is developed by Andrei Kiralv with AI collaborators, credited by name:
+
+  Vespera (Antigravity, Google DeepMind): Director 4.04 (0x045d) binary forensics
+  across all 11 Trendmasters ID4 Mission Disks, clean-room RIFX/MV93 and Win16
+  projector parser, ahead-of-time Lingo-to-C++20 static recompiler, native
+  Director 4.04 score/film-loop/audio/stage runtime, Linux SDL2 & Windows x64
+  front-ends, verification harness, and documentation
+
+Open-source format references consulted offline while documenting the Macromedia
+Director 4.04 file format and Lingo bytecode tables. None of their code is
+included in this repository:
+
+  ProjectorRays (MPL-2.0), https://github.com/ProjectorRays/ProjectorRays
+  ScummVM Director engine docs/detection tables (GPL-3.0-or-later), https://github.com/scummvm/scummvm
+
+These credits are attribution notices under Section 4(d) of the Apache License,
+Version 2.0, and are covered by the OpenID4MissionDisks AI Attribution Addendum
+(LICENSE-ADDENDUM.md).
+
+Independence Day (ID4) Mission Disks were produced for Trendmasters in 1996
+under licence from Twentieth Century Fox Film Corporation using Macromedia
+Director 4.04. This project is not affiliated with or endorsed by Trendmasters,
+Twentieth Century Fox, Disney, Macromedia, or Adobe, and it contains no
+copyrighted game data or derived scripts. All trademarks belong to their
+respective owners.

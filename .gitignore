@@ -1,0 +1,44 @@
+# Never commit copyrighted Mission Disk binaries, disk images, or extracted retail assets
+*.exe
+*.EXE
+*.ico
+*.ICO
+*.ima
+*.IMA
+*.img
+*.IMG
+*.dir
+*.dxr
+*.dcr
+*.zip
+*.wav
+*.png
+!docs/*.png
+extracted/
+retail/
+POWERDS/
+local-assets/
+generated/
+build/
+dist/
+
+# C/C++ / CMake / Make
+*.o
+*.obj
+*.a
+*.so
+*.dll
+CMakeCache.txt
+CMakeFiles/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+*.swp
+*~

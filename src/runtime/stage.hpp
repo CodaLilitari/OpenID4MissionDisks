@@ -1,0 +1,101 @@
+#pragma once
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "../extract/projector_loader.hpp"
+
+namespace id4 {
+
+struct SpriteRect {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    int width() const { return right - left; }
+    int height() const { return bottom - top; }
+    bool empty() const { return right <= left || bottom <= top; }
+};
+
+struct RuntimeSprite {
+    bool puppet = false;
+    bool visible = true;
+    uint8_t spriteType = 0;
+    uint16_t castId = 0;
+    uint16_t scriptId = 0;
+    int locH = 0;
+    int locV = 0;
+    int width = 0;
+    int height = 0;
+    bool stretch = false;
+    uint8_t ink = 0;
+    uint8_t foreColor = 255;
+    uint8_t backColor = 0;
+    uint8_t lineSize = 1;
+    uint8_t blend = 0;        // 0=opaque, 255=transparent
+    bool moveable = false;
+    bool trails = false;
+    int constraint = 0;       // 0=unconstrained, 1..48=channel rect
+    int filmLoopFrame = 0;    // current frame index inside SCVW film loop
+};
+
+class Stage {
+public:
+    void reset(const MovieData* movie);
+    void applyScoreFrame(const ScoreFrame& frame, bool frameChanged);
+    void advanceFilmLoops();
+
+    void setStageColor(uint8_t idx) { stageColor_ = idx; }
+    uint8_t stageColor() const { return stageColor_; }
+    void setPalette(int palId) { paletteId_ = palId; }
+    int palette() const { return paletteId_; }
+
+    // Runtime sprite access (1-based channel 1..48)
+    RuntimeSprite& sprite(int ch);
+    const RuntimeSprite& sprite(int ch) const;
+    void setPuppet(int ch, bool enable);
+    SpriteRect spriteRect(int ch) const;
+    void setSpriteRect(int ch, int left, int top, int right, int bottom);
+
+    // Hit-testing & geometry
+    int hitTest(int x, int y) const;
+    bool pointInSprite(int ch, int x, int y) const;
+    bool intersects(int chA, int chB) const;
+    bool within(int chA, int chB) const;
+
+    // Render all visible sprites into the 0xAARRGGBB framebuffer
+    void render(const std::unordered_map<int, std::string>& fieldTexts);
+
+    int width() const { return width_; }
+    int height() const { return height_; }
+    const std::vector<uint32_t>& framebuffer() const { return fb_; }
+
+    // Write current framebuffer to a PNG file (zero external dependencies)
+    bool savePng(const std::string& path) const;
+
+private:
+    void drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
+                    const std::unordered_map<int, std::string>& fieldTexts, int depth);
+    void drawBitmap(const BitmapData& bm, const RuntimeSprite& sp, int dstX, int dstY, int dstW, int dstH);
+    void drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, int dstY, int dstW, int dstH);
+    void drawText(const CastMember& cm, const std::string& txt, const RuntimeSprite& sp,
+                  int dstX, int dstY, int dstW, int dstH);
+    void blendPixel(int x, int y, uint32_t srcRgb, uint8_t ink, uint8_t blendAmount, uint8_t alpha255 = 255);
+
+    const MovieData* movie_ = nullptr;
+    int width_ = 640;
+    int height_ = 480;
+    uint8_t stageColor_ = 255;
+    int paletteId_ = -1;
+    RuntimeSprite sprites_[48];
+    std::vector<uint32_t> fb_;
+    std::vector<uint32_t> trailsFb_;
+    bool hasTrails_ = false;
+};
+
+// Built-in 8x8 bitmap font text drawing helper (also used by launcher hub UI!)
+void drawBitmapText(std::vector<uint32_t>& fb, int fbW, int fbH, int x, int y,
+                    const std::string& text, uint32_t rgb, int scale = 1, int maxW = 0);
+
+} // namespace id4
