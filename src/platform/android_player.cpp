@@ -1,6 +1,7 @@
 // JNI front end. The same source can run under a desktop JVM for input tests.
 #include "extract/projector_loader.hpp"
 #include "launcher/disk_catalog.hpp"
+#include "launcher/library.hpp"
 #include "runtime/director_engine.hpp"
 
 #include "org_openid4_missiondisks_PlayerSession.h"
@@ -278,13 +279,50 @@ JNIEXPORT jstring JNICALL Java_org_openid4_missiondisks_PlayerSession_play(
             hd.pack = name;
             env->ReleaseStringUTFChars(pack, name);
         }
-        if (!id4::prepareMedia(*movie, hd, error)) return env->NewStringUTF(error.c_str());
+        const auto source = std::filesystem::path(file).parent_path();
+        const auto root = source.filename() == "disks" ? source.parent_path() : std::filesystem::path{};
+        if (!id4::setup::preparePlayback(*movie, hd, root, error)) return env->NewStringUTF(error.c_str());
         auto player = std::make_unique<Playback>(env, session, movie.get(), hd.audio);
         player->run();
         return nullptr;
     } catch (const std::exception&) {
         return env->NewStringUTF("The player could not open this disk.");
     }
+}
+
+JNIEXPORT jstring JNICALL Java_org_openid4_missiondisks_PlayerSession_recipeProfile(
+    JNIEnv* env, jclass, jstring path) {
+    if (!path) return nullptr;
+    const auto* name = env->GetStringUTFChars(path, nullptr);
+    if (!name) return nullptr;
+    jstring profile = nullptr;
+    try {
+        std::string error;
+        id4::setup::Profile selected{};
+        if (id4::setup::loadRecipe(name, selected, error))
+            profile = env->NewStringUTF(std::string(id4::setup::profileName(selected)).c_str());
+    } catch (const std::exception&) {
+        // Other inputs still have to pass the full binary pack validator.
+    }
+    env->ReleaseStringUTFChars(path, name);
+    return profile;
+}
+
+JNIEXPORT jboolean JNICALL Java_org_openid4_missiondisks_PlayerSession_prepareDisk(
+    JNIEnv* env, jclass, jstring root, jint number, jboolean textures, jboolean audio) {
+    const auto* disk = id4::findDiskByNumber(number);
+    if (!disk || !root) return JNI_FALSE;
+    const auto* name = env->GetStringUTFChars(root, nullptr);
+    if (!name) return JNI_FALSE;
+    bool ready = false;
+    try {
+        std::string error;
+        ready = id4::setup::extractInstalled(name, *disk, id4::setup::profile(textures,audio), error);
+    } catch (const std::exception&) {
+        // A preparation failure must leave the verified private copy playable.
+    }
+    env->ReleaseStringUTFChars(root, name);
+    return jboolean(ready);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL Java_org_openid4_missiondisks_PlayerSession_checkPack(

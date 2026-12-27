@@ -4,6 +4,8 @@ The [initial review](review-2026-12-26.md) led to `3046e40`. The [Wine reference
 
 The [HD picture and sound options](hd.md) are off by default. Keep the original-player comparisons in that mode. Repeat the control sweep with `--hd` and compare trace fields, then check the displayed PNGs and exported sounds separately. A pack can change visible or audible output without changing the trace.
 
+For [first-run setup](../packs/README.md), use a fresh external `ID4_LIBRARY`. Verify a single disk first, repeat with a set, then remove access to the source folder and start the player again. Confirm that a recipe or media pack alone cannot open a disk. Keep all extracted files and generated packs outside Git. Desktop setup and Android use the same C++ transforms and record checks.
+
 ## Reproduce the current checks
 
 1. Use a private copy of a cataloged installation. Follow the [build instructions](../README.md) with an external build folder. Use `ID4_POWERDS_DIR="$D" make BUILD_DIR="$B" test` for the optional reference tests. Install Pillow for the RGB checks and check the test log for skips.

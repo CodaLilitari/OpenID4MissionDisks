@@ -12,10 +12,11 @@ namespace id4::hub {
 inline constexpr int kStageW = 640, kStageH = 480;
 // The two switches occupy the empty twelfth card. Share the same hit
 // boxes and switch identities between the native and SDL front ends.
-inline constexpr int picture = 11, sound = 12;
+inline constexpr int picture = 11, sound = 12, setup = 13;
 inline constexpr int left = 325, top = 388, width = 143, height = 54, spacing = 152;
 
 inline int settingAt(int x, int y) {
+    if (x >= 526 && x < 620 && y >= 9 && y < 34) return setup;
     if (y < top || y >= top + height) return -1;
     if (x >= left && x < left + width) return picture;
     if (x >= left + spacing && x < left + spacing + width) return sound;
@@ -58,6 +59,9 @@ inline void drawSettings(std::vector<uint32_t>& fb, const Enhancements& hd, int 
         strokeRect(fb, x + 107, top + 30, 26, 13, accent);
         fillRect(fb, x + (on ? 122 : 109), top + 32, 9, 9, accent);
     };
+    fillRect(fb, 526, 9, 94, 25, hover == setup ? 0x174c48 : 0x102e3e);
+    strokeRect(fb, 526, 9, 94, 25, hover == setup ? 0xccf5ff : 0x32b875);
+    drawBitmapText(fb, kStageW, kStageH, 541, 18, "U  SETUP", 0x69f6ca);
     draw(picture, "T", "PICTURE", hd.textures, "HD  2x");
     draw(sound, "S", "SOUND", hd.audio, "HD  48 kHz");
 }

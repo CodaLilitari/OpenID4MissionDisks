@@ -27,6 +27,7 @@ import java.io.InputStream;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -47,7 +48,7 @@ public final class MissionActivity extends Activity {
     private Set<Integer> available = Collections.emptySet();
     private boolean busy, resumed, muted, pad, waiting;
     private LinearLayout toolbar;
-    private TextView caption;
+    private TextView caption, status;
     private String message;
     private int selected;
     private PlayerSession session;
@@ -166,9 +167,11 @@ public final class MissionActivity extends Activity {
         int margin = dp(18);
         body.setPadding(margin, margin, margin, margin);
         scroll.addView(body, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        boolean setup = available.isEmpty();
+        if (setup) body.addView(new OrbitView(this), MATCH_PARENT, dp(106));
         LinearLayout header = row();
         LinearLayout heading = column();
-        TextView brand = text("OPEN ID4", 12, GREEN, MONO);
+        TextView brand = text(setup ? "OPEN ID4   /   SETUP" : "OPEN ID4", 12, GREEN, MONO);
         brand.setLetterSpacing(0.2f);
         heading.addView(brand);
         gap(heading, 4);
@@ -179,10 +182,10 @@ public final class MissionActivity extends Activity {
         gap(body, 12);
         String hint = message;
         if (busy && hint == null) hint = "Checking disk files…";
-        if (hint == null) hint = available.isEmpty()
-                ? "Choose your POWERDS folder or select the original .exe files. Verified copies stay on this device."
+        if (hint == null) hint = setup
+                ? "Start with one original disk or the full set. Artwork and sound are extracted on this device."
                 : "Tap a disk to play. Use a fresh tap for each opening card.";
-        TextView status = text(hint, 14, MUTED, Typeface.DEFAULT);
+        status = text(hint, 14, MUTED, Typeface.DEFAULT);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         body.addView(status);
         gap(body, 14);
@@ -196,15 +199,36 @@ public final class MissionActivity extends Activity {
         fill(actions, folder);
         gap(actions, 10);
         fill(actions, files);
-        body.addView(actions);
-        gap(body, 8);
+        if (!setup) {
+            body.addView(actions);
+            gap(body, 8);
+        }
         String mode = hdTextures ? (hdAudio ? "2×  ·  48 kHz" : "2×") : (hdAudio ? "48 kHz" : "Original");
         if (usePack && (hdTextures || hdAudio)) mode += "  +  pack";
         TextView settings = button("Picture & sound   ·   " + mode, false, view -> enhancements());
         settings.setEnabled(!busy);
         settings.setAlpha(busy ? 0.45f : 1f);
+        if (setup) {
+            body.addView(text("01   CHOOSE UPGRADES", 13, GREEN, MONO));
+            gap(body, 6);
+            body.addView(text("Keep the originals or build 2× textures and 48 kHz sound offline.", 14,
+                    MUTED, Typeface.DEFAULT));
+            gap(body, 9);
+        }
         body.addView(settings);
         gap(body, 12);
+        if (setup) {
+            body.addView(text("02   SELECT ORIGINALS", 13, GREEN, MONO));
+            gap(body, 6);
+            body.addView(text("Choose your POWERDS folder or individual EXE files. Verified copies stay private.",
+                    14, MUTED, Typeface.DEFAULT));
+            gap(body, 9);
+            body.addView(actions);
+            gap(body, 18);
+            body.addView(button("About & controls", false, view -> about()));
+            setContentView(scroll);
+            return;
+        }
         int columns = getResources().getConfiguration().screenWidthDp >= 620 ? 2 : 1;
         for (int i = 0; i < library.disks.size(); i += columns) {
             LinearLayout line = row();
@@ -230,13 +254,7 @@ public final class MissionActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Picture & sound")
                 .setMultiChoiceItems(labels, selected, (dialog, which, value) -> selected[which] = value)
                 .setPositiveButton("Apply", (dialog, which) -> {
-                    hdTextures = selected[0];
-                    hdAudio = selected[1];
-                    usePack = installed && selected[2];
-                    getPreferences(MODE_PRIVATE).edit().putBoolean("hdTextures", hdTextures)
-                            .putBoolean("hdAudio", hdAudio).putBoolean("usePack", usePack).apply();
-                    message = null;
-                    hub();
+                    applySettings(selected[0], selected[1], installed && selected[2]);
                 })
                 .setNegativeButton("Cancel", null)
                 .setNeutralButton(installed ? "Replace pack" : "Import pack", (dialog, which) -> {
@@ -250,25 +268,42 @@ public final class MissionActivity extends Activity {
                 }).show();
     }
 
+    private void applySettings(boolean picture, boolean sound, boolean custom) {
+        hdTextures = picture;
+        hdAudio = sound;
+        usePack = custom;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("hdTextures", hdTextures)
+                .putBoolean("hdAudio", hdAudio).putBoolean("usePack", usePack).apply();
+        message = null;
+        if (!custom && !available.isEmpty() && (picture || sound)) {
+            refresh(null, false, true);
+        } else hub();
+    }
+
     private void importPack(Intent data) {
         if (busy || session != null || data.getData() == null) return;
         busy = true;
-        message = "Checking HD pack…";
+        message = "Checking HD recipe or pack…";
         hub();
         storage.execute(() -> {
-            boolean saved = false;
+            String saved = null;
             try (InputStream in = getContentResolver().openInputStream(data.getData())) {
-                hdPack.save(in);
-                saved = true;
+                saved = hdPack.save(in);
             } catch (IOException | RuntimeException | LinkageError ignored) {
                 // Invalid or unreadable input cannot replace the previous pack.
             }
-            final boolean success = saved;
+            final String profile = saved;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 busy = false;
+                boolean success = "custom".equals(profile);
+                if (profile != null && !success) {
+                    applySettings(!profile.equals("sound"), !profile.equals("textures"), false);
+                    toast("HD recipe selected. The original disks are required to build it.");
+                    return;
+                }
                 message = success ? "Pack imported. Choose the enhancements to use."
-                        : "Could not import this file. Choose a valid .id4hd pack up to 512 MiB.";
+                        : "Could not import this file. Choose an official .id4recipe or a valid .id4hd pack.";
                 if (success) {
                     usePack = true;
                     getPreferences(MODE_PRIVATE).edit().putBoolean("usePack", true).apply();
@@ -322,17 +357,50 @@ public final class MissionActivity extends Activity {
     }
 
     private void refresh(Intent selection, boolean tree) {
+        refresh(selection, tree, false);
+    }
+
+    private void refresh(Intent selection, boolean tree, boolean rebuild) {
         busy = true;
-        message = null;
+        message = rebuild ? "Preparing HD media…" : null;
         hub();
+        final boolean picture = hdTextures && !usePack;
+        final boolean sound = hdAudio && !usePack;
+        final String root = getNoBackupFilesDir().getAbsolutePath();
         storage.execute(() -> {
-            String info = selection == null ? null : library.importSelection(selection, tree);
+            Set<Integer> work = new TreeSet<>();
+            String info = selection == null ? null : library.importSelection(selection, tree, work);
             Set<Integer> verified = library.installed();
+            if (rebuild) work.addAll(verified);
+            work.retainAll(verified);
+            int done = 0;
+            for (int number : work) {
+                String progress = "Preparing disk " + number + "   ·   " + (++done) + " of " + work.size();
+                runOnUiThread(() -> {
+                    if (!isDestroyed() && busy && session == null) {
+                        message = progress;
+                        status.setText(progress);
+                    }
+                });
+                boolean prepared;
+                try {
+                    System.loadLibrary("mission");
+                    prepared = PlayerSession.prepareDisk(root, number, picture, sound);
+                } catch (LinkageError | RuntimeException e) {
+                    prepared = false;
+                }
+                if (!prepared) {
+                    info = "Disk " + number + " could not be extracted. Check storage and import again. "
+                            + "Verified disks can still play from their private copies.";
+                    break;
+                }
+            }
+            final String result = info;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 available = verified;
                 busy = false;
-                message = info;
+                message = result;
                 if (session == null) hub();
             });
         });

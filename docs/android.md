@@ -5,18 +5,25 @@ Install `OpenID4MissionDisks.apk` on an Android 8.0 or newer device. The local b
 ## Add your disks
 
 1. Copy your own installed `POWERDS` folder to the device. One disk is enough. To start with Disk 5, copy just `steve.exe`. Keep the original installation.
-2. Launch **OpenID4 Mission Disks**. Tap **Open folder** and select the folder containing the executables. The player looks for [catalog names](../data/known-files.json) directly inside it, ignoring letter case. It skips subfolders.
+2. Launch **OpenID4 Mission Disks**. Optional upgrades appear under **Picture & sound**. Choose them before importing to build them during setup. Tap **Open folder** and select the folder containing the executables. The player looks for [catalog names](../data/known-files.json) directly inside it, ignoring letter case. It skips subfolders.
 3. If your provider blocks folder selection, tap **Add files** and select individual executables. This also works for renamed copies. A valid import leaves the original alone and enables **PLAY** on the matching card.
 
-<p align="center"><a href="screenshots/android-library.png"><img src="screenshots/android-library.png" width="300" alt="The Android library after importing all eleven disks. Tap a disk marked PLAY to start."></a></p>
+<p align="center">
+  <a href="screenshots/android-setup.png"><img src="screenshots/android-setup.png" width="285" alt="First launch with optional upgrades and controls to select a folder or individual files"></a>
+  <a href="screenshots/android-library.png"><img src="screenshots/android-library.png" width="285" alt="Android library after importing all eleven disks, showing the first five Play buttons"></a>
+</p>
 
 The [Android document picker](https://developer.android.com/guide/topics/providers/document-provider) gives the player read access to your selection. The APK requests no network or broad storage permission. It reads each file as data and checks size and SHA-256 before replacing a private copy. A failed import leaves the previous copy intact. Files are checked again at launch. The native loader verifies the movie identity against the selected disk before playback. The player never runs the Windows executable.
 
-Verified copies live in the app's private no-backup directory. All eleven occupy about 19.3 MB. Clearing the app's data or uninstalling it removes those copies. Progress in a mission stays in memory.
+After selection the player verifies each private copy, extracts the original bitmaps and sound, then builds the selected HD media. The progress line shows the current disk. All eleven projector copies use 19.3 MB, with about 94 MB for the decoded originals and 141 MB for both HD upgrades. Allow at least 300 MB free for a full first install. Keeping additional profiles or a custom pack uses more space. Clearing app data or uninstalling removes the private library. Keep your own originals. Progress in a mission stays in memory.
+
+The [Android preview](https://github.com/CodaLilitari/OpenID4MissionDisks/actions/workflows/ci.yml) from CI uses a new development signing key on each build. For repeatable upgrades, use the same private key and build directory as described below.
 
 ## Picture and sound
 
 Tap **Picture & sound** in the library. Turn on **HD textures** for a 1280×960 stage, **HD sound** for 48 kHz playback or both. Tap **Apply** before opening a disk. Both start off. The two settings persist between launches. A short pause on opening a disk is normal while the player prepares the assets. On smaller displays the picture scales to fit, with the original touch and pointer positions.
+
+**Import pack** also accepts an official [HD recipe](../packs/README.md). **Replace pack** can select a recipe while keeping your existing custom file. A recipe selects its own picture and sound settings and disables the custom pack. If there are already disks in your library, the player prepares them immediately. Otherwise it waits for the originals. Importing again repairs missing extractions. If setup runs out of storage after verification, the player can still use the verified copy and prepare the effects in memory.
 
 A [private replacement pack](hd.md#make-a-private-replacement-pack) is optional. Choose **Import pack**, select one `.id4hd` file, then choose **Use imported pack** and the picture or sound setting you want. **Replace pack** validates the new file before replacing the app’s copy. Allow room for both copies during import. To revert, uncheck **Use imported pack** or clear the two HD options. The built-in enhancements require no pack and no network access.
 

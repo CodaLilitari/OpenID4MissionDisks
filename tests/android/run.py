@@ -46,7 +46,16 @@ def test(out, sources):
             print("Linux JVM, interpreter, disk", entry["disk"], entry["sha256"], flush=True)
             run(*jvm, path, str(entry["disk"]), *win["cards_rgb_sha256"], ",".join(win["cockpit_rgb_sha256"]),
                 note["held_rgb_sha256"], ",".join(win["open_rgb_sha256"]), timeout=90)
-            run(*jvm, path, str(entry["disk"]), "--hd", timeout=90)
+            with tempfile.TemporaryDirectory(dir=work) as private:
+                library = Path(private)
+                copy = library / "disks" / path.name
+                copy.parent.mkdir()
+                shutil.copyfile(path, copy)
+                run(*jvm[:-1], library, copy, str(entry["disk"]), "--hd", timeout=90)
+                assert hashlib.sha256(copy.read_bytes()).hexdigest() == entry["sha256"]
+                assert len(list((library / "packs").glob("*-complete-v1.id4hd"))) == 1
+                assert any((library / "originals").glob("*/*.wav"))
+                assert any((library / "originals").glob("*/*.png"))
             tested += 1
         if not tested:
             raise SystemExit("No catalog files in ID4_POWERDS_DIR")

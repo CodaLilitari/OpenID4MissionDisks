@@ -1,4 +1,5 @@
 #include "disk_catalog.hpp"
+#include "paths.hpp"
 
 #include <algorithm>
 #include <array>
@@ -165,8 +166,8 @@ const std::vector<DiskInfo>& allMissionDisks() {
 }
 
 const DiskInfo* findDiskBySlugOrFilename(const std::string& nameOrPath) {
-    std::string base = asciiLower(fs::path(nameOrPath).filename().string());
-    std::string stem = asciiLower(fs::path(nameOrPath).stem().string());
+    std::string base = asciiLower(pathText(nativePath(nameOrPath).filename()));
+    std::string stem = asciiLower(pathText(nativePath(nameOrPath).stem()));
     for (const auto& d : allMissionDisks()) {
         if (base == d.filename || stem == d.slug || stem == d.id || base == d.slug) {
             return &d;
@@ -209,11 +210,11 @@ const DiskInfo* identifyDiskByData(const uint8_t* data, size_t size, const std::
 std::vector<DiscoveredDisk> discoverMissionDisks(const std::string& pathOrDir) {
     std::vector<DiscoveredDisk> found;
     std::error_code ec;
-    fs::path p(pathOrDir);
+    const auto p = nativePath(pathOrDir);
     if (!fs::exists(p, ec)) return found;
 
     auto tryFile = [&](const fs::path& fp) {
-        std::string ext = asciiLower(fp.extension().string());
+        std::string ext = asciiLower(pathText(fp.extension()));
         if (ext != ".exe" && ext != ".dir" && ext != ".dxr") return;
         std::ifstream f(fp, std::ios::binary | std::ios::ate);
         if (!f) return;
@@ -227,7 +228,7 @@ std::vector<DiscoveredDisk> discoverMissionDisks(const std::string& pathOrDir) {
         if (!f.read(reinterpret_cast<char*>(buf.data()), bytes)) return;
 
         auto candidate = matchDisk(sz, full ? computeSha1Hex(buf.data(), buf.size()) : "",
-                                   computeMd5Hex(buf.data() + buf.size() - 5000, 5000), fp.string());
+                                   computeMd5Hex(buf.data() + buf.size() - 5000, 5000), pathText(fp));
         if (!candidate.info) return;
         for (auto& existing : found) {
             if (existing.info != candidate.info) continue;

@@ -162,8 +162,21 @@ public final class PlayerTest implements PlayerSession.Listener {
         crc.update(bytes, 72, 12);
         data.putInt((int) crc.getValue());
         HdPack pack = new HdPack(directory);
-        pack.save(new ByteArrayInputStream(bytes));
+        check(pack.save(new ByteArrayInputStream(bytes)).equals("custom"), "custom pack type");
         byte[] original = bytes.clone();
+        for (String choice : new String[]{"Textures", "Sound", "Complete"}) {
+            byte[] recipe = Files.readAllBytes(new File("packs", "HD-" + choice + ".id4recipe").toPath());
+            check(pack.save(new ByteArrayInputStream(recipe)).equals(choice.toLowerCase(java.util.Locale.ROOT)),
+                    "recipe identity");
+            recipe[0] ^= 1;
+            try {
+                pack.save(new ByteArrayInputStream(recipe));
+                throw new AssertionError("changed recipe accepted");
+            } catch (IOException expected) {
+                check(Arrays.equals(original, Files.readAllBytes(pack.file.toPath())), "recipe replaced custom pack");
+            }
+        }
+        check(!prepareDisk(directory.getAbsolutePath(), 5, true, true), "prepared without original");
         byte[] unknown = bytes.clone();
         unknown[12] = (byte) '0';
         crc.reset();
@@ -282,6 +295,10 @@ public final class PlayerTest implements PlayerSession.Listener {
     private void nativeTest(String[] args) throws Exception {
         int number = Integer.parseInt(args[2]);
         boolean hd = args.length > 3 && args[3].equals("--hd");
+        if (hd && number > 0) {
+            System.loadLibrary("mission");
+            check(prepareDisk(args[0], number, true, true), "disk setup failed");
+        }
         PlayerSession s = new PlayerSession(args[1], Math.abs(number), this, hd, hd, null);
         s.mute(true);
         Thread thread = new Thread(s);

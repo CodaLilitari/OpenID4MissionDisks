@@ -1,4 +1,5 @@
 #include "stage.hpp"
+#include "launcher/paths.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1103,7 +1104,7 @@ bool saveRgbPng(const std::string& path, const std::vector<uint32_t>& pixels, in
     writePngChunk(png, "IDAT", zstream.data(), zstream.size());
     writePngChunk(png, "IEND", nullptr, 0);
 
-    std::ofstream f(path, std::ios::binary);
+    std::ofstream f(nativePath(path), std::ios::binary);
     if (!f) return false;
     f.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
     f.close();

@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ANDROID = ROOT / "android"
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
 APK = "OpenID4MissionDisks.apk"
-ASSETS = ("data/known-files.json", "LICENSE", "LICENSE-ADDENDUM.md", "NOTICE", "README.md")
+ASSETS = ("data/known-files.json", "LICENSE", "LICENSE-ADDENDUM.md", "NOTICE", "README.md",
+          "packs/HD-Complete.id4recipe", "packs/HD-Sound.id4recipe", "packs/HD-Textures.id4recipe")
 
 
 def external(path):

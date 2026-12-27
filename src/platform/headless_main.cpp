@@ -1,4 +1,7 @@
 #include "player_options.hpp"
+#include "windows_arguments.hpp"
+#include "launcher/library.hpp"
+#include "launcher/paths.hpp"
 #include "extract/projector_loader.hpp"
 #include "launcher/disk_catalog.hpp"
 #include "runtime/director_engine.hpp"
@@ -137,7 +140,7 @@ bool ControlPipe::next(bool inMouseHandler) {
             continue;
         }
         if (action == "capture" && !(in >> extra)) {
-            if (outDir.empty() || !e.stage().savePng((fs::path(outDir) / "stage.png").string())) {
+            if (outDir.empty() || !e.stage().savePng(id4::pathText(id4::nativePath(outDir) / "stage.png"))) {
                 std::cout << "{\"error\":\"Capture failed\"}" << std::endl;
                 continue;
             }
@@ -212,8 +215,8 @@ bool run(const std::string& path, const Options& o) {
     }
     std::string pngNote;
     if (!o.outDir.empty()) {
-        fs::create_directories(o.outDir);
-        auto dest = (fs::path(o.outDir) / (movie.diskSlug + ".png")).string();
+        fs::create_directories(id4::nativePath(o.outDir));
+        auto dest = id4::pathText(id4::nativePath(o.outDir) / (movie.diskSlug + ".png"));
         if (!engine.stage().savePng(dest)) {
             std::cerr << "[FAIL] Cannot write " << dest << "\n";
             return false;
@@ -242,15 +245,58 @@ bool run(const std::string& path, const Options& o) {
 } // namespace
 
 int main(int argc, char** argv) try {
+#ifdef _WIN32
+    id4::WindowsArguments args;
+    argc = args.count;
+    argv = args.argv.data();
+#endif
+    if (argc > 1 && std::string_view(argv[1]) == "--print-recipe") {
+        using namespace id4::setup;
+        for (auto p : {Profile::picture, Profile::sound, Profile::complete}) {
+            if (argc == 3 && profileName(p) == argv[2]) {
+                std::cout << recipeText(p);
+                return 0;
+            }
+        }
+        std::cerr << "Expected --print-recipe textures|sound|complete\n";
+        return 1;
+    }
+    if (argc > 1 && (std::string_view(argv[1]) == "--build-pack" ||
+                     std::string_view(argv[1]) == "--install")) {
+        using namespace id4::setup;
+        Profile selected{};
+        std::string error;
+        const bool setup = std::string_view(argv[1]) == "--install";
+        if (argc != 5 && !(setup && argc == 4)) {
+            std::cerr << "Expected --build-pack RECIPE SOURCE NEW.id4hd\n"
+                         "      or --install SOURCE PRIVATE_DIRECTORY [RECIPE]\n";
+            return 1;
+        }
+        if (argc == 5 && !loadRecipe(id4::nativePath(argv[setup ? 4 : 2]), selected, error)) {
+            std::cerr << error << '\n';
+            return 1;
+        }
+        const auto inputs = selectInputs({id4::nativePath(argv[setup ? 2 : 3])}, error);
+        const auto destination = fs::absolute(id4::nativePath(argv[setup ? 3 : 4]));
+        if (inputs.empty() || !(setup ? install(inputs, destination, selected, error)
+                                      : buildPack(inputs, selected, destination, error))) {
+            std::cerr << error << '\n';
+            return 1;
+        }
+        std::cout << "Verified " << inputs.size() << " disk(s). "
+                  << (setup ? "Prepared private library" : "Built private pack")
+                  << " (" << profileName(selected) << ").\n";
+        return 0;
+    }
     Options o;
-    if (!parse(argc, argv, o) || (o.stdio && fs::is_directory(o.input))) {
+    if (!parse(argc, argv, o) || (o.stdio && fs::is_directory(id4::nativePath(o.input)))) {
         std::cerr << "Usage: " << argv[0]
                   << " [--all] <exe_or_POWERDS_dir> [--frames N] [--seed N] [--out-dir dir]"
                      " [--hd | --hd-audio | --hd-textures] [--hd-pack file.id4hd] [--export-hd dir]"
                      " [--click X,Y] [--json]\n";
         return 1;
     }
-    if (!o.all && !fs::is_directory(o.input)) return run(o.input, o) ? 0 : 1;
+    if (!o.all && !fs::is_directory(id4::nativePath(o.input))) return run(o.input, o) ? 0 : 1;
     auto disks = id4::discoverMissionDisks(o.input);
     if (disks.empty()) {
         std::cerr << "No Mission Disk executables found under: " << o.input << "\n";

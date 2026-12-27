@@ -3,6 +3,8 @@ include $(CLEAR_VARS)
 LOCAL_MODULE := mission
 LOCAL_SRC_FILES := \
     ../src/launcher/disk_catalog.cpp \
+    ../src/launcher/recipes.cpp \
+    ../src/launcher/library.cpp \
     ../src/extract/projector_loader.cpp \
     ../src/runtime/lingo_value.cpp \
     ../src/runtime/audio_mixer.cpp \

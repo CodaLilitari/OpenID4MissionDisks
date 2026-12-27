@@ -79,7 +79,7 @@ final class Library {
         return found;
     }
 
-    String importSelection(Intent selection, boolean tree) {
+    String importSelection(Intent selection, boolean tree, Set<Integer> imported) {
         List<Uri> candidates;
         try {
             if (tree) {
@@ -98,7 +98,6 @@ final class Library {
         }
         if (candidates.isEmpty()) return "No catalog files here. Choose POWERDS or select individual .exe files.";
         int unknown = 0, unreadable = 0;
-        Set<Integer> imported = new HashSet<>();
         for (Uri uri : candidates) {
             if (uri == null || !"content".equals(uri.getScheme())) {
                 ++unreadable;

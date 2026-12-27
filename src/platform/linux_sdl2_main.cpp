@@ -3,6 +3,7 @@
 #include "runtime/director_engine.hpp"
 #include "runtime/stage.hpp"
 #include "player_options.hpp"
+#include "desktop_setup.hpp"
 #include "hub_controls.hpp"
 #include "viewport.hpp"
 
@@ -23,7 +24,7 @@ namespace {
 
 constexpr int kStageW = 640;
 constexpr int kStageH = 480;
-enum class Action { None, Hub, Restart, Launch };
+enum class Action { None, Hub, Restart, Launch, Setup };
 
 using id4::hub::fillRect;
 using id4::hub::strokeRect;
@@ -90,7 +91,7 @@ void renderHub(std::vector<uint32_t>& fb, const std::vector<HubCard>& cards, int
         id4::drawBitmapText(fb, kStageW, kStageH, c.x + 8, c.y + 24, c.sub,
                             c.available ? 0x7ED7A8 : 0x49505C, 1);
         id4::drawBitmapText(fb, kStageW, kStageH, c.x + 8, c.y + 39,
-                            !c.available ? "NOT FOUND IN FOLDER" : c.verified ? "READY" : "UNVERIFIED",
+                            !c.available ? "USE SETUP TO ADD" : c.verified ? "READY" : "UNVERIFIED",
                             !c.available ? 0x8F4B4B : c.verified ? 0x39FF8A : 0xFFBF56, 1);
     }
 
@@ -122,14 +123,15 @@ int main(int argc, char** argv) {
         std::cerr << id4::playerUsage << "\n";
         return 1;
     }
-    const std::string targetPath = options.path.empty() ? "." : options.path;
-    std::vector<id4::DiscoveredDisk> discovered = id4::discoverMissionDisks(targetPath);
-    if (discovered.empty() && options.path.empty()) {
-        // Also check ./POWERDS
-        discovered = id4::discoverMissionDisks("POWERDS");
+    std::vector<id4::DiscoveredDisk> discovered;
+    fs::path library;
+    if (options.path.empty() || options.setup) {
+        if (!id4::setup::openLibrary(options, discovered, library)) return 0;
+    } else {
+        discovered = id4::discoverMissionDisks(options.path);
     }
-
-    bool singleFileMode = (!options.path.empty() && fs::is_regular_file(targetPath));
+    const auto targetPath = options.path;
+    const bool singleFileMode = !targetPath.empty() && fs::is_regular_file(targetPath);
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
         std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
@@ -231,7 +233,7 @@ int main(int argc, char** argv) {
             std::cerr << "Cannot create HD texture: " << SDL_GetError() << "\n";
             return false;
         }
-        if (!id4::prepareMedia(candidate, options.hd, err)) {
+        if (!id4::setup::preparePlayback(candidate, options.hd, library, err)) {
             std::cerr << "Failed to prepare media: " << err << "\n";
             return false;
         }
@@ -285,6 +287,8 @@ int main(int argc, char** argv) {
                     engine.advanceInputWait();
                 } else if (ev.key.keysym.sym == SDLK_r && !inHub) {
                     pending = Action::Restart;
+                } else if (inHub && ev.key.keysym.sym == SDLK_u) {
+                    pending = Action::Setup;
                 } else if (inHub && (ev.key.keysym.sym == SDLK_t || ev.key.keysym.sym == SDLK_s)) {
                     id4::hub::toggle(options.hd, ev.key.keysym.sym == SDLK_t ? id4::hub::picture : id4::hub::sound);
                 } else if (ev.key.keysym.sym >= SDLK_F1 && ev.key.keysym.sym <= SDLK_F11) {
@@ -316,6 +320,10 @@ int main(int argc, char** argv) {
                 int sx = ev.button.x, sy = ev.button.y;
                 if (sx < 0 || sy < 0 || sx >= kStageW || sy >= kStageH) continue;
                 if (inHub) {
+                    if (id4::hub::settingAt(sx, sy) == id4::hub::setup) {
+                        pending = Action::Setup;
+                        continue;
+                    }
                     if (id4::hub::toggle(options.hd, id4::hub::settingAt(sx, sy))) continue;
                     for (const auto& c : cards) {
                         if (c.available && sx >= c.x && sx < c.x + c.w && sy >= c.y && sy < c.y + c.h) {
@@ -370,6 +378,12 @@ int main(int argc, char** argv) {
             Action action = std::exchange(pending, Action::None);
             if (action == Action::Launch) {
                 launchDisk(nextPath);
+            } else if (action == Action::Setup) {
+                SDL_HideWindow(win);
+                if (id4::setup::openLibrary(options, discovered, library, true))
+                    cards = buildHubCards(discovered);
+                hoverIdx = -1;
+                SDL_ShowWindow(win);
             } else if (action == Action::Restart) {
                 engine.reset(&movie);
                 engine.startMovie();

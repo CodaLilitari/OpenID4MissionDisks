@@ -13,11 +13,16 @@
 *.zip
 *.wav
 *.id4hd
+*.id4settings
+.id4-preparing-*/
+*.id4hd.assembling/
 *.pcm
 *.png
-# These two player UI screenshots contain no original movie graphics.
+# Only reviewed, original player UI is allowed here.
+!docs/screenshots/setup.png
 !docs/screenshots/linux-hub.png
 !docs/screenshots/android-library.png
+!docs/screenshots/android-setup.png
 *.apk
 *.jks
 *.keystore

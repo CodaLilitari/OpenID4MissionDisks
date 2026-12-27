@@ -1,6 +1,16 @@
 # Optional HD picture and sound
 
-Both settings start off. The player prepares the selected disk in memory from your own files. It does not modify a projector, install a pack or contact a service.
+Both settings start off. [First-run setup](../packs/README.md) builds the selected packs from verified local copies. Direct play prepares the selected disk in memory. Neither path changes an original file or contacts a service.
+
+## Recipe packs
+
+| Choose | Built locally from all eleven originals | Contents |
+| --- | ---: | --- |
+| [HD Textures](../packs/HD-Textures.id4recipe) | 124,989,120 bytes | 421 color textures at twice each dimension |
+| [HD Sound](../packs/HD-Sound.id4recipe) | 15,797,908 bytes | All 191 recordings at 48 kHz |
+| [HD Complete](../packs/HD-Complete.id4recipe) | 140,787,016 bytes | Both sets, 612 records |
+
+Sizes above are for single combined files. Setup writes one file per disk so you can add disks later. Single-bit images take their colors from the running score and remain dynamic. The full set of original PNGs includes those images.
 
 ## Try it
 

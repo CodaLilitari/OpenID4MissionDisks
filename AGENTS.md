@@ -5,7 +5,7 @@ Start with [the handoff](docs/handoff.md). Record the revision, platform, runner
 ## Keep the project independent of the game files
 
 - Treat original projectors as read-only data. Use synthetic movies for CI. A private local check can use `ID4_POWERDS_DIR`.
-- Use `make BUILD_DIR=/absolute/external/path`. Keep installers, projectors, icons, generated C++, static players with translated scripts, extracted media, gameplay screenshots and local traces outside the checkout. The two README screenshots show the player interface only. Check the actual file list before committing or bundling.
+- Use `make BUILD_DIR=/absolute/external/path`. Keep installers, projectors, icons, generated C++, static players with translated scripts, extracted media, gameplay screenshots and local traces outside the checkout. The README screenshots show the player interface only. Check the actual file list before committing or bundling.
 - Share only original code, descriptive metadata, hashes, input events and numerical observations. Distributable builds must run on the user's own files. Keep the credits in README and NOTICE with distributions.
 
 ## Evidence

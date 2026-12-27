@@ -22,30 +22,56 @@ jobs:
       WIN_CXX: x86_64-w64-mingw32-g++-posix
     steps:
       - uses: actions/checkout@v4
-      - name: Install compilers and SDL2
+      - name: Install compilers, SDL2 and GTK 3
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ make pkg-config libsdl2-dev g++-mingw-w64-x86-64-posix
+          sudo apt-get install -y g++ make pkg-config libsdl2-dev libgtk-3-dev fonts-dejavu-core xvfb xauth xdotool g++-mingw-w64-x86-64-posix
       - name: Build both players and console tools
         run: |
           make -j2 all BUILD_DIR="$RUNNER_TEMP/id4"
-          cp LICENSE LICENSE-ADDENDUM.md NOTICE "$RUNNER_TEMP/id4/"
+      - name: Check the offline first-run window
+        run: xvfb-run -a python3 -B tests/setup_window.py "$RUNNER_TEMP/id4/OpenID4MissionDisks"
       - name: Exercise native replay, synthetic AOT and both agent protocols
         run: make test BUILD_DIR="$RUNNER_TEMP/id4"
       - name: Exercise Android imports, input and JNI with synthetic data
         run: make test-android BUILD_DIR="$RUNNER_TEMP/id4"
-      - name: Pass only the Windows drop-in builds to the native test job
+      - name: Package the runtime players with recipes and credits
+        run: |
+          for system in windows linux; do
+            python3 -B tools/id4_dist.py --platform "$system" --build "$RUNNER_TEMP/id4" --out "$RUNNER_TEMP/packages"
+          done
+      - name: Share the standalone Windows package with the native test job
         uses: actions/upload-artifact@v4
         with:
           name: windows-x64
           if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/id4/OpenID4MissionDisks.exe
-            ${{ runner.temp }}/id4/id4_headless.exe
-            ${{ runner.temp }}/id4/id4_recomp.exe
-            ${{ runner.temp }}/id4/LICENSE
-            ${{ runner.temp }}/id4/LICENSE-ADDENDUM.md
-            ${{ runner.temp }}/id4/NOTICE
+          path: ${{ runner.temp }}/packages/windows/
+      - name: Preserve Linux executable permissions in a tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          if-no-files-found: error
+          path: ${{ runner.temp }}/packages/OpenID4MissionDisks-linux-x64.tar.gz
+
+  android-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build a development APK with the three offline recipes
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "ndk;27.3.13750724"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          python3 -B tools/id4_android.py --jobs 2 --out "$RUNNER_TEMP/android"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-preview
+          if-no-files-found: error
+          path: ${{ runner.temp }}/android/OpenID4MissionDisks.apk
 
   windows-test:
     needs: build-and-test

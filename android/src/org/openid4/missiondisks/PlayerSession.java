@@ -113,6 +113,8 @@ final class PlayerSession implements Runnable {
 
     // No native pointer crosses threads or survives run().
     static native boolean checkPack(String path);
+    static native String recipeProfile(String path);
+    static native boolean prepareDisk(String root, int disk, boolean textures, boolean audio);
     private native String play(String file, int disk, boolean textures, boolean audio, String pack);
 
     @Override public void run() {

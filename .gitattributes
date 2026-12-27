@@ -1,0 +1,2 @@
+# Match the native recipe text on every checkout.
+*.id4recipe text eol=lf

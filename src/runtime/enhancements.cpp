@@ -1,6 +1,7 @@
 #include "enhancements.hpp"
 #include "stage.hpp"
 #include "launcher/disk_catalog.hpp"
+#include "launcher/paths.hpp"
 
 #include <algorithm>
 #include <array>
@@ -44,7 +45,7 @@ using Inventory = std::map<std::string, std::map<uint32_t, Shape>>;
 // from the archive. Import validation (movie == nullptr) checks every CRC.
 bool readPack(const std::string& path, MovieData* movie, const Enhancements& options,
               Inventory& inventory, std::string& error) {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    std::ifstream file(nativePath(path), std::ios::binary | std::ios::ate);
     if (!file) {
         error = "Could not open the HD pack.";
         return false;
@@ -110,7 +111,7 @@ bool readPack(const std::string& path, MovieData* movie, const Enhancements& opt
     return true;
 }
 
-bool writeWav(const fs::path& path, const std::vector<int16_t>& samples) {
+bool writeWav(const fs::path& path, const std::vector<int16_t>& samples, uint32_t rate) {
     std::ofstream f(path, std::ios::binary);
     if (!f) return false;
     auto put16 = [&](uint16_t n) { f.put(char(n)); f.put(char(n >> 8)); };
@@ -122,8 +123,8 @@ bool writeWav(const fs::path& path, const std::vector<int16_t>& samples) {
     put32(16);
     put16(1);
     put16(1);
-    put32(kHdRate);
-    put32(2 * kHdRate);
+    put32(rate);
+    put32(2 * rate);
     put16(2);
     put16(16);
     f.write("data", 4);
@@ -145,10 +146,10 @@ bool validatePack(const std::string& path, const std::string& disks) {
     for (const auto& disk : allMissionDisks()) {
         auto section = entries.find(disk.sha1Hex);
         if (section == entries.end()) continue;
-        auto file = fs::path(disks) / disk.filename;
+        auto file = nativePath(disks) / disk.filename;
         if (fs::exists(file)) {
             MovieData movie;
-            if (!loadDirector4Projector(file.string(), movie, error) || movie.sha1Hex != disk.sha1Hex) return false;
+            if (!loadDirector4Projector(pathText(file), movie, error) || movie.sha1Hex != disk.sha1Hex) return false;
             for (const auto& [slot, shape] : section->second) {
                 const auto* cm = movie.findCast(int(slot));
                 if (!cm || !shape.matches(*cm)) return false;
@@ -203,10 +204,33 @@ bool prepareMedia(MovieData& movie, const Enhancements& options, std::string& er
     return true;
 }
 
+bool exportOriginals(const MovieData& movie, const fs::path& fresh, std::string& error) {
+    error = "Choose a fresh directory for the original assets.";
+    if (!fs::create_directory(fresh)) return false;
+    const auto& palette = getDirector4Palette(movie.defaultPalette);
+    for (const auto& [slot, cm] : movie.cast) {
+        const auto& b = cm.bitmap;
+        const auto name = std::to_string(slot);
+        error = "Could not save original asset " + name + ". Check free space.";
+        if (cm.type == CastType::Bitmap && !b.pixels.empty()) {
+            std::vector<uint32_t> pixels;
+            pixels.reserve(b.pixels.size());
+            for (const auto index : b.pixels) {
+                pixels.push_back(b.bitDepth == 1 ? (index ? 0 : 0xffffffu) : palette[index]);
+            }
+            if (!saveRgbPng(pathText(fresh / (name + ".png")), pixels, b.width, b.height)) return false;
+        }
+        if (cm.type == CastType::Sound && !cm.sound.samples.empty() &&
+            !writeWav(fresh / (name + ".wav"), cm.sound.samples, cm.sound.sampleRate)) return false;
+    }
+    error.clear();
+    return true;
+}
+
 bool exportMedia(const MovieData& movie, const std::string& directory, std::string& error) {
     error = "Use a fresh export directory for this projector.";
     if (!validKey(movie.sha1Hex)) return false;
-    const auto root = fs::path(directory) / movie.sha1Hex;
+    const auto root = nativePath(directory) / movie.sha1Hex;
     std::error_code ec;
     if (!fs::create_directories(root, ec)) return false;
     for (const auto& [slot, cm] : movie.cast) {
@@ -214,9 +238,9 @@ bool exportMedia(const MovieData& movie, const std::string& directory, std::stri
         error = "Cannot export HD slot " + std::to_string(slot);
         const auto& bm = cm.bitmap;
         if (!bm.hdPixels.empty() &&
-            !saveRgbPng(name.string() + ".png", bm.hdPixels, 2 * bm.width, 2 * bm.height)) return false;
+            !saveRgbPng(pathText(name) + ".png", bm.hdPixels, 2 * bm.width, 2 * bm.height)) return false;
         if (!cm.sound.hdSamples.empty() &&
-            !writeWav(name.string() + ".wav", cm.sound.hdSamples)) return false;
+            !writeWav(nativePath(pathText(name) + ".wav"), cm.sound.hdSamples, kHdRate)) return false;
     }
     error.clear();
     return true;

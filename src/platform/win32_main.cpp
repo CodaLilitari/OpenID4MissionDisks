@@ -9,6 +9,8 @@
 #include "runtime/director_engine.hpp"
 #include "runtime/stage.hpp"
 #include "player_options.hpp"
+#include "desktop_setup.hpp"
+#include "windows_arguments.hpp"
 #include "hub_controls.hpp"
 #include "viewport.hpp"
 
@@ -28,11 +30,12 @@ namespace {
 
 constexpr int kStageW = 640;
 constexpr int kStageH = 480;
-enum class Action { None, Hub, Restart, Launch, Browse };
+enum class Action { None, Hub, Restart, Launch, Browse, Setup };
 
 struct WinApp {
     explicit WinApp(const id4::Enhancements& options) : hd(options), engine(nullptr, hd.audio) {}
     id4::Enhancements hd;
+    fs::path library;
     HWND hwnd = nullptr;
     id4::MovieData movie;
     id4::DirectorEngine engine;
@@ -91,7 +94,7 @@ void renderHub(WinApp& app) {
                             std::string(info.subtitle) + " (" + info.filename + ")",
                             avail ? 0x7ED7A8 : 0x49505C, 1);
         id4::drawBitmapText(app.hubFb, kStageW, kStageH, x + 8, y + 39,
-                            !avail ? "DROP IN FOLDER OR PRESS O" : verified ? "READY" : "UNVERIFIED",
+                            !avail ? "USE SETUP OR PRESS O" : verified ? "READY" : "UNVERIFIED",
                             !avail ? 0x8F4B4B : verified ? 0x39FF8A : 0xFFBF56, 1);
     }
     id4::hub::drawSettings(app.hubFb, app.hd, app.hoverIdx);
@@ -161,7 +164,7 @@ void fitHdWindow(HWND window) {
                  w, h, SWP_NOACTIVATE | SWP_NOZORDER);
 }
 
-bool launchDisk(WinApp& app, const std::string& path) {
+bool launchDisk(WinApp& app, const std::string& path, bool external = false) {
     id4::MovieData candidate;
     std::string err;
     if (!id4::loadDirector4Projector(path, candidate, err)) {
@@ -172,7 +175,7 @@ bool launchDisk(WinApp& app, const std::string& path) {
         MessageBoxA(app.hwnd, "Player requires a 640x480 stage.", "OpenID4MissionDisks", MB_ICONERROR);
         return false;
     }
-    if (!id4::prepareMedia(candidate, app.hd, err)) {
+    if (!id4::setup::preparePlayback(candidate, app.hd, external ? fs::path() : app.library, err)) {
         MessageBoxA(app.hwnd, err.c_str(), "OpenID4MissionDisks", MB_ICONERROR);
         return false;
     }
@@ -194,18 +197,18 @@ bool launchDisk(WinApp& app, const std::string& path) {
 }
 
 void browseOpenExe(WinApp& app) {
-    char fileBuf[MAX_PATH] = {};
-    OPENFILENAMEA ofn{};
+    wchar_t fileBuf[32768] = {};
+    OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = app.hwnd;
-    ofn.lpstrFilter = "ID4 Mission Disk Executables (*.exe)\0*.exe\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"ID4 Mission Disk Executables (*.exe)\0*.exe\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = fileBuf;
-    ofn.nMaxFile = MAX_PATH;
+    ofn.nMaxFile = 32768;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (GetOpenFileNameA(&ofn)) {
-        std::string p(fileBuf);
-        if (launchDisk(app, p)) {
-            app.discovered = id4::discoverMissionDisks(fs::path(p).parent_path().string());
+    if (GetOpenFileNameW(&ofn)) {
+        if (launchDisk(app, id4::pathText(fileBuf), true)) {
+            app.library.clear();
+            app.discovered = id4::discoverMissionDisks(id4::pathText(fs::path(fileBuf).parent_path()));
         }
     }
 }
@@ -255,6 +258,8 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 app.engine.advanceInputWait();
             } else if (wp == 'R' && !app.inHub) {
                 app.pending = Action::Restart;
+            } else if (app.inHub && wp == 'U') {
+                app.pending = Action::Setup;
             } else if (app.inHub && (wp == 'T' || wp == 'S')) {
                 id4::hub::toggle(app.hd, wp == 'T' ? id4::hub::picture : id4::hub::sound);
             } else if (wp == 'O') {
@@ -282,6 +287,10 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             int sx, sy;
             if (!mapClientToStage(hwnd, lp, sx, sy)) return 0;
             if (app.inHub) {
+                if (id4::hub::settingAt(sx, sy) == id4::hub::setup) {
+                    app.pending = Action::Setup;
+                    return 0;
+                }
                 if (id4::hub::toggle(app.hd, id4::hub::settingAt(sx, sy))) return 0;
                 for (int i = 0; i < 11; ++i) {
                     int x = 20 + (i % 2) * 305, y = 78 + (i / 2) * 62;
@@ -402,12 +411,18 @@ void stopWaveOut(WinApp& app) {
 
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int showCmd) {
     id4::PlayerOptions options;
-    if (!options.parse(__argc, __argv)) {
+    id4::WindowsArguments args;
+    if (!options.parse(args.count, args.argv.data())) {
         MessageBoxA(nullptr, id4::playerUsage, "OpenID4MissionDisks", MB_ICONERROR);
         return 1;
     }
-    WinApp app(options.hd);
     SetProcessDPIAware();
+    const bool managed = options.setup || options.path.empty();
+    fs::path library;
+    std::vector<id4::DiscoveredDisk> installed;
+    if (managed && !id4::setup::openLibrary(options, installed, library)) return 0;
+    WinApp app(options.hd);
+    app.library = std::move(library);
     gApp = &app;
 
     WNDCLASSA wc{};
@@ -438,15 +453,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int showCmd) {
     });
 
     const auto& arg = options.path;
-    if (!arg.empty() && fs::is_regular_file(arg)) {
-        app.discovered = id4::discoverMissionDisks(fs::path(arg).parent_path().string());
+    if (managed) {
+        app.discovered = std::move(installed);
+    } else if (fs::is_regular_file(id4::nativePath(arg))) {
+        app.discovered = id4::discoverMissionDisks(id4::pathText(id4::nativePath(arg).parent_path()));
         launchDisk(app, arg);
     } else {
-        app.discovered = id4::discoverMissionDisks(arg.empty() ? "." : arg);
-        if (app.discovered.empty() && arg.empty()) {
-            app.discovered = id4::discoverMissionDisks("POWERDS");
-        }
-        app.inHub = true;
+        app.discovered = id4::discoverMissionDisks(arg);
     }
 
     DWORD lastTick = GetTickCount();
@@ -458,6 +471,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int showCmd) {
             Action action = std::exchange(app.pending, Action::None);
             if (action == Action::Launch) {
                 launchDisk(app, app.nextPath);
+            } else if (action == Action::Setup) {
+                ShowWindow(app.hwnd, SW_HIDE);
+                options.hd = app.hd;
+                if (id4::setup::openLibrary(options, app.discovered, app.library, true))
+                    app.hd = options.hd;
+                app.hoverIdx = -1;
+                ShowWindow(app.hwnd, SW_SHOW);
             } else if (action == Action::Browse) {
                 browseOpenExe(app);
             } else if (action == Action::Restart) {

@@ -5,9 +5,9 @@ CXX          ?= g++
 WIN_CXX      ?= x86_64-w64-mingw32-g++
 CXXFLAGS     ?= -std=c++20 -O2 -Wall -Wextra -Isrc
 WIN_CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Isrc
-WIN_LDFLAGS  ?= -static -static-libgcc -static-libstdc++ -mwindows -lgdi32 -luser32 -lwinmm -lcomdlg32
-SDL2_CFLAGS  := $(shell pkg-config --cflags sdl2 2>/dev/null)
-SDL2_LIBS    := $(shell pkg-config --libs sdl2 2>/dev/null)
+WIN_LDFLAGS  ?= -static -static-libgcc -static-libstdc++ -mwindows -lgdi32 -luser32 -lwinmm -lcomdlg32 -lole32 -lshell32 -luuid
+SDL2_CFLAGS  := $(shell pkg-config --cflags sdl2 gtk+-3.0 2>/dev/null)
+SDL2_LIBS    := $(shell pkg-config --libs sdl2 gtk+-3.0 2>/dev/null)
 
 BUILD_DIR    := build
 OBJ_LINUX    := $(BUILD_DIR)/obj-linux
@@ -27,6 +27,8 @@ RECOMP_OBJS_WIN64 := $(patsubst src/%.cpp,$(OBJ_WIN64)/%.o,$(RECOMP_SRCS))
 
 CORE_SRCS := \
 	src/launcher/disk_catalog.cpp \
+	src/launcher/recipes.cpp \
+	src/launcher/library.cpp \
 	src/extract/projector_loader.cpp \
 	src/runtime/lingo_value.cpp \
 	src/runtime/audio_mixer.cpp \
@@ -86,15 +88,20 @@ android:
 test-android:
 	python3 -B tests/android/run.py --out "$(abspath $(BUILD_DIR))/android-tests" $(CORE_SRCS)
 
+SETUP_CPP := src/platform/desktop_setup.cpp src/platform/setup_art.cpp
+SETUP_WIN := $(patsubst src/%.cpp,$(OBJ_WIN64)/%.o,$(SETUP_CPP) src/platform/win32_setup.cpp)
+SETUP_LINUX := $(patsubst src/%.cpp,$(OBJ_LINUX)/%.o,$(SETUP_CPP) src/platform/gtk_setup.cpp)
+$(OBJ_LINUX)/platform/gtk_setup.o: CXXFLAGS += $(SDL2_CFLAGS)
+
 # Native Linux SDL2 player (BYOA dynamic drop-in)
-linux: $(CORE_OBJS_LINUX)
+linux: $(SETUP_LINUX) $(CORE_OBJS_LINUX)
 	@mkdir -p $(BUILD_DIR)
-	$(CXX) $(CXXFLAGS) $(SDL2_CFLAGS) $(CORE_OBJS_LINUX) src/platform/linux_sdl2_main.cpp $(SDL2_LIBS) -o $(BUILD_DIR)/OpenID4MissionDisks
+	$(CXX) $(CXXFLAGS) $(SDL2_CFLAGS) $(CORE_OBJS_LINUX) src/platform/linux_sdl2_main.cpp $(SETUP_LINUX) $(SDL2_LIBS) -o $(BUILD_DIR)/OpenID4MissionDisks
 
 # Standalone Native Windows x64 player (zero external DLLs, BYOA drop-in)
-win64: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/platform/win32_main.o $(BUILD_DIR)/id4_recomp.exe win64-headless
+win64: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/platform/win32_main.o $(SETUP_WIN) $(BUILD_DIR)/id4_recomp.exe win64-headless
 	@mkdir -p $(BUILD_DIR)
-	$(WIN_CXX) $(WIN_CXXFLAGS) $(CORE_OBJS_WIN64) $(OBJ_WIN64)/platform/win32_main.o $(WIN_LDFLAGS) -o $(BUILD_DIR)/OpenID4MissionDisks.exe
+	$(WIN_CXX) $(WIN_CXXFLAGS) $(CORE_OBJS_WIN64) $(OBJ_WIN64)/platform/win32_main.o $(SETUP_WIN) $(WIN_LDFLAGS) -o $(BUILD_DIR)/OpenID4MissionDisks.exe
 
 # The input directory, its contents and even the selected disk set can change
 # without a timestamp change. Always recheck, only recompile changed output.
@@ -123,12 +130,12 @@ $(OBJ_WIN64)/recomp_scripts.o: $(BUILD_DIR)/generated/recomp_scripts.cpp
 
 # True Ahead-Of-Time Statically-Recompiled Linux SDL2 binary (all 11 disks or 1 disk)
 # Usage: make linux-static DISKS_DIR=/path/to/POWERDS
-linux-static: $(CORE_OBJS_LINUX) $(OBJ_LINUX)/runtime/director_engine_static.o $(OBJ_LINUX)/recomp_scripts.o
+linux-static: $(SETUP_LINUX) $(CORE_OBJS_LINUX) $(OBJ_LINUX)/runtime/director_engine_static.o $(OBJ_LINUX)/recomp_scripts.o
 	$(CXX) $(CXXFLAGS) $(SDL2_CFLAGS) -DID4_STATIC_RECOMP \
 		$(filter-out $(OBJ_LINUX)/runtime/director_engine.o,$(CORE_OBJS_LINUX)) \
 		$(OBJ_LINUX)/runtime/director_engine_static.o \
 		$(OBJ_LINUX)/recomp_scripts.o \
-		src/platform/linux_sdl2_main.cpp $(SDL2_LIBS) -o $(BUILD_DIR)/OpenID4MissionDisks-static
+		src/platform/linux_sdl2_main.cpp $(SETUP_LINUX) $(SDL2_LIBS) -o $(BUILD_DIR)/OpenID4MissionDisks-static
 
 # True Ahead-Of-Time Statically-Recompiled headless verifier (Linux)
 headless-static: $(CORE_OBJS_LINUX) $(OBJ_LINUX)/runtime/director_engine_static.o $(OBJ_LINUX)/recomp_scripts.o $(OBJ_LINUX)/platform/headless_main.o
@@ -142,12 +149,12 @@ headless-static: $(CORE_OBJS_LINUX) $(OBJ_LINUX)/runtime/director_engine_static.
 win64-headless-static: $(filter-out $(OBJ_WIN64)/runtime/director_engine.o,$(CORE_OBJS_WIN64)) $(OBJ_WIN64)/runtime/director_engine_static.o $(OBJ_WIN64)/recomp_scripts.o $(OBJ_WIN64)/platform/headless_main.o
 	$(WIN_CXX) $(WIN_CXXFLAGS) $^ -static -static-libgcc -static-libstdc++ -o $(BUILD_DIR)/id4_headless_static.exe
 
-win64-static: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/runtime/director_engine_static.o $(OBJ_WIN64)/recomp_scripts.o $(OBJ_WIN64)/platform/win32_main.o
+win64-static: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/runtime/director_engine_static.o $(OBJ_WIN64)/recomp_scripts.o $(OBJ_WIN64)/platform/win32_main.o $(SETUP_WIN)
 	$(WIN_CXX) $(WIN_CXXFLAGS) -DID4_STATIC_RECOMP \
 		$(filter-out $(OBJ_WIN64)/runtime/director_engine.o,$(CORE_OBJS_WIN64)) \
 		$(OBJ_WIN64)/runtime/director_engine_static.o \
 		$(OBJ_WIN64)/recomp_scripts.o \
-		$(OBJ_WIN64)/platform/win32_main.o $(WIN_LDFLAGS) -o $(BUILD_DIR)/OpenID4MissionDisks-static.exe
+		$(OBJ_WIN64)/platform/win32_main.o $(SETUP_WIN) $(WIN_LDFLAGS) -o $(BUILD_DIR)/OpenID4MissionDisks-static.exe
 
 $(BUILD_DIR)/hd_test: tests/hd_test.cpp $(CORE_OBJS_LINUX)
 	$(CXX) $(CXXFLAGS) $^ -o $@

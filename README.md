@@ -4,6 +4,19 @@ Play the eleven 1996 Trendmasters *Independence Day* Mission Disks on **Windows 
 
 **Early preview.** The default player interprets the movie’s Lingo bytecode. On Windows and Linux, an optional ahead-of-time (AOT) build translates the scripts from your files to C++20. Both use the same score, stage and audio code.
 
+## First launch
+
+Open the player and choose **POWERDS** or a single installed EXE. The player verifies the original, saves a private copy and extracts the artwork and sound on your device. One disk is enough. You can add more later.
+
+<p align="center">
+  <a href="docs/screenshots/setup.png"><img src="docs/screenshots/setup.png" width="770" alt="Mission Disk setup with all eleven originals verified, HD textures and sound selected, and the Prepare library button"></a>
+</p>
+
+**HD is optional.** Both switches start off. Choose either upgrade or load the [Textures](packs/HD-Textures.id4recipe), [Sound](packs/HD-Sound.id4recipe) or [Complete](packs/HD-Complete.id4recipe) recipe. Each [recipe](packs/README.md) is a small text file. It can build only the disks you supply. No artwork, recordings or game code are in the recipes.
+
+- **Windows and Linux** — Select **Prepare library**, then **Open library**. Use **Setup** or **U** in the hub to add disks or change the saved defaults.
+- **Android** — Choose **Picture & sound** first if you want HD. Tap **Open folder** or **Add files**. Preparation runs automatically after import.
+
 <p align="center">
   <a href="docs/screenshots/linux-hub.png"><img src="docs/screenshots/linux-hub.png" width="512" alt="Linux hub showing all eleven disks ready, with Captain Steve Hiller highlighted"></a>
   <a href="docs/screenshots/android-library.png"><img src="docs/screenshots/android-library.png" width="249" alt="Android library with eleven verified disks, file import and picture and sound controls"></a>
@@ -15,6 +28,7 @@ Play the eleven 1996 Trendmasters *Independence Day* Mission Disks on **Windows 
 
 | Check | Result |
 | --- | --- |
+| Set up a library | Offline extraction of 1,392 bitmap slots and 191 recordings from the full set. [Recipe checks and storage](packs/README.md) |
 | Identify the installed files | 11 distinct executables verified against the [catalog](data/known-files.json) |
 | Translate the complete set | 696 scripts, 927 handlers and 25,462 instructions emitted |
 | Compare interpreted and compiled runs | All eleven disks match on Linux and Windows in the [idle, wait and control sweeps](docs/traces.md#verified-observations). The control routes exercise 130 of 927 handlers over 2,331 steps. |
@@ -38,21 +52,24 @@ Verification accepts a valid subset. Add `--require-all --json` to require all e
 
 ### Play
 
+The [CI workflow](https://github.com/CodaLilitari/OpenID4MissionDisks/actions/workflows/ci.yml) produces downloadable previews. Open a successful run on `main` and look under **Artifacts** for **windows-x64**, **linux-x64** or **android-preview**. Sign in to GitHub to download. Extract the archive first. The Linux archive contains a tarball to preserve executable permissions. Linux players need SDL2 and GTK 3. Android previews use temporary development signatures, so builds from different runs can require a fresh install and reimport.
+
 On Android 8.0 or later, install the [local APK](docs/android.md), copy your files to the device and tap **Open folder** to select `POWERDS`. Or use **Add files** for individual disks. Tap a verified disk to play. **Pointer** lets you aim without clicking.
 
-On Windows, pass the folder or one executable to `OpenID4MissionDisks.exe`. You can also press **O** in the player to open one file.
+On Windows, double-click `OpenID4MissionDisks.exe` for setup or the installed library. To play directly without making a library, pass a folder or one executable. You can also press **O** in the hub to open one file.
 
 ```powershell
 .\OpenID4MissionDisks.exe "C:\Games\ID4\POWERDS"
 ```
 
-On Linux, use a C++20 compiler, GNU Make, pkg-config and the SDL2 development headers. Python 3.10+ runs the tools and synthetic tests with the standard library. The optional comparison with Win16 observations also uses Pillow. The following examples use an external build folder. Choose a build path without spaces.
+On Linux, use a C++20 compiler, GNU Make, pkg-config and the SDL2 and GTK 3 development headers. On Ubuntu install `g++ make pkg-config libsdl2-dev libgtk-3-dev fonts-dejavu-core`. Python 3.10+ runs the tools and synthetic tests with the standard library. The optional comparison with Win16 observations also uses Pillow. The following examples use an external build folder. Choose a build path without spaces.
 
 ```sh
 B="$HOME/id4-build"
 D="/path/to/POWERDS"
 make -j2 BUILD_DIR="$B" linux headless
-"$B/OpenID4MissionDisks" "$D"
+"$B/OpenID4MissionDisks"        # Setup or saved library
+"$B/OpenID4MissionDisks" "$D"   # Direct play from your folder
 ```
 
 Use the mouse for clicks, hover and dragging. **Left-click or tap Space** once per opening card. Disk 5 has three before the cockpit. **F1** through **F11** select available disks. **R** restarts the active movie. **Esc** returns to the hub or exits from the hub.
@@ -72,7 +89,7 @@ On Android, tap **Apply**. Return to the hub to switch either option off. To sta
 "$B/OpenID4MissionDisks" --hd "$D"
 ```
 
-The [HD guide](docs/hd.md) covers custom PNG and WAV replacements, measurements and limitations. The player can build everything it needs in memory.
+The [HD guide](docs/hd.md) covers custom PNG and WAV replacements, measurements and limitations. The [pack guide](packs/README.md) shows how to build a checked local pack with the GUI or command line. Direct play can also prepare the selected upgrades in memory.
 
 ### Build Windows binaries or compile your own scripts
 
@@ -126,7 +143,7 @@ Read [AGENTS.md](AGENTS.md). Leave original executables, floppy images, generate
 
 - **Andrei Kiralv** leads the project.
 - **Vespera (Antigravity, Google DeepMind)** investigated Director 4.04 across all 11 Mission Disks and built the clean-room projector loader, ahead-of-time Lingo-to-C++20 recompiler, native runtime, Linux and Windows front ends and verification harness.
-- **Coda (Codex, OpenAI)** reviewed the native player, corrected disk identification and build behavior, added headless controls and replay tests, compared all eleven disks with the Win16 player to correct input, animation and rendering, built the Android player and added optional HD textures and sound.
+- **Coda (Codex, OpenAI)** reviewed the native player, corrected disk identification and build behavior, added headless controls and replay tests, compared all eleven disks with the Win16 player to correct input, animation and rendering, built the Android player and added optional HD textures, sound, local setup and reproducible pack recipes.
 
 ## Licence
 

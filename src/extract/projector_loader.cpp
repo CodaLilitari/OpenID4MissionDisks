@@ -1,4 +1,5 @@
 #include "projector_loader.hpp"
+#include "launcher/paths.hpp"
 #include "../runtime/lingo_value.hpp"
 
 #include <algorithm>
@@ -505,7 +506,7 @@ const std::vector<uint32_t>& getDirector4Palette(int paletteId) {
 }
 
 bool loadDirector4Projector(const std::string& filePath, MovieData& out, std::string& error) {
-    std::ifstream f(filePath, std::ios::binary | std::ios::ate);
+    std::ifstream f(nativePath(filePath), std::ios::binary | std::ios::ate);
     if (!f) {
         error = "Could not open file: " + filePath;
         return false;
@@ -538,8 +539,8 @@ bool loadDirector4ProjectorBytes(const std::vector<uint8_t>& data, const std::st
         out.diskSlug = di->slug;
         out.diskTitle = di->title;
     } else {
-        out.diskSlug = asciiLower(fs::path(pathHint).stem().string());
-        out.diskTitle = fs::path(pathHint).filename().string();
+        out.diskSlug = asciiLower(pathText(nativePath(pathHint).stem()));
+        out.diskTitle = pathText(nativePath(pathHint).filename());
     }
 
     // Locate embedded XFIR/39VM or RIFX/MV93 header
