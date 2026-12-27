@@ -12,14 +12,15 @@ import id4_replay as replay
 
 
 INPUTS = ROOT / "tests/inputs"
+INTERIOR = [1, 1, 639, 479]
 
 
 def sample(rgb, ref):
     pixels = region(rgb, ref["rect"])
     if "colors" not in ref:
         return digest(pixels)
-    # Disk 3's two green intensities agree individually. Other colors in
-    # the same rectangle differ, so preserve only these two class labels.
+    # Preserve the original two green intensity masks on Disk 3 even
+    # where we can now compare the rest of the image independently.
     colors = {bytes(c): i for i, c in enumerate(ref["colors"], 1)}
     return digest(bytes(colors.get(pixels[i:i + 3], 0) for i in range(0, len(pixels), 3)))
 
@@ -45,6 +46,17 @@ class TestRoutes(unittest.TestCase):
                 press = next(e["tick"] for e in route["events"] if e["action"] == "down")
                 self.assertTrue(0 <= ticks[0] < press < ticks[-1] <= route["frames"])
                 self.assertGreater(len({s["sha256"] for s in ref["samples"]}), 1)
+                interior = ref.get("interior", [])
+                for key in ("tick", "windows_ms"):
+                    values = [s[key] for s in interior]
+                    self.assertEqual(values, sorted(set(values)))
+                for s in interior:
+                    self.assertTrue(0 <= s["tick"] <= route["frames"])
+                    self.assertGreater(s["windows_ms"], 0)
+                    self.assertRegex(s["sha256"], r"^[0-9a-f]{64}$")
+                if slug == "science":
+                    self.assertEqual([s["tick"] for s in interior], list(range(123, 147)))
+                    self.assertEqual(len({s["sha256"] for s in interior}), 24)
 
     def test_fixed_sweep_options(self):
         for options in (dict(frames=120), dict(seed=11), dict(advance_waits=True)):
@@ -128,17 +140,24 @@ class TestInteractionReference(unittest.TestCase):
                 ref, route = refs[slug], routes[slug]
                 self.assertEqual(digest(disk.read_bytes()), ref["projector_sha256"])
                 expected = {s["tick"]: s["sha256"] for s in ref["samples"]}
+                full = {s["tick"]: s for s in ref.get("interior", [])}
                 actual, rows = {}, []
                 with tempfile.TemporaryDirectory() as tmp, replay.Session(replay.DEFAULT_RUNNER, disk) as player:
                     for row in replay.observations(player, route["frames"], route["events"]):
                         rows.append(row)
                         tick = row["tick"]
-                        if tick in expected:
+                        if tick in expected or tick in full:
                             dest = Path(tmp) / f"{tick}.png"
                             player.capture(dest)
                             with Image.open(dest) as image:
                                 self.assertEqual((image.size, image.mode), ((640, 480), "RGB"))
-                                actual[tick] = sample(image.tobytes(), ref)
+                                rgb = image.tobytes()
+                            if tick in expected:
+                                actual[tick] = sample(rgb, ref)
+                            if tick in full:
+                                source = full[tick]
+                                self.assertEqual(digest(region(rgb, INTERIOR)), source["sha256"],
+                                                 f"{slug} tick {tick}, Windows {source['windows_ms']} ms")
                     self.assertEqual(len(rows), route["frames"] + 1)
                     self.assertIsNone(replay.checkpoint_difference({"states": rows}, route["checkpoints"]))
                     self.assertEqual(actual, expected)

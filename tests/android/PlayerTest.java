@@ -4,7 +4,10 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
+import java.util.zip.CRC32;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Collections;
@@ -145,13 +148,52 @@ public final class PlayerTest implements PlayerSession.Listener {
         check(s.poll(0, true) >>> ACTION_SHIFT == STOP, "stop wins over pause");
     }
 
+    private static void pack(File directory) throws Exception {
+        // One 2x2 RGB tile. Have native code validate the exact bytes the
+        // importer copied, then try a corrupt replacement and a short read.
+        byte[] bytes = new byte[84];
+        ByteBuffer data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        data.put("ID4HD01\n".getBytes("US-ASCII")).putInt(1);
+        // No game files here. Test recognition of a catalog key before import.
+        data.put("98818b041dd108c7e46a9a97bce537fc6e0ebd3a".getBytes("US-ASCII"));
+        data.putInt(1).putInt(1).putInt(2).putInt(2);
+        CRC32 crc = new CRC32();
+        crc.update(bytes, 12, 56);
+        crc.update(bytes, 72, 12);
+        data.putInt((int) crc.getValue());
+        HdPack pack = new HdPack(directory);
+        pack.save(new ByteArrayInputStream(bytes));
+        byte[] original = bytes.clone();
+        byte[] unknown = bytes.clone();
+        unknown[12] = (byte) '0';
+        crc.reset();
+        crc.update(unknown, 12, 56);
+        crc.update(unknown, 72, 12);
+        ByteBuffer.wrap(unknown).order(ByteOrder.LITTLE_ENDIAN).putInt(68, (int) crc.getValue());
+        try {
+            pack.save(new ByteArrayInputStream(unknown));
+            throw new AssertionError("accepted an unknown projector");
+        } catch (IOException expected) {
+            check(Arrays.equals(original, Files.readAllBytes(pack.file.toPath())), "lost valid pack");
+        }
+        bytes[81] ^= 1;
+        for (int length : new int[]{bytes.length, 20, 0}) {
+            try {
+                pack.save(new ByteArrayInputStream(bytes, 0, length));
+                throw new AssertionError("accepted invalid pack");
+            } catch (IOException expected) {
+                check(Arrays.equals(original, Files.readAllBytes(pack.file.toPath())), "lost prior pack");
+            }
+        }
+    }
+
     private int[] pixels;
     private boolean waiting, done;
     private String error;
     private int seq;
 
     @Override public synchronized void frame(PlayerSession s, int[] rgb, boolean wait) {
-        check(rgb.length == 640 * 480, "dimensions");
+        check(rgb.length == 640 * 480 * s.scale * s.scale, "dimensions");
         if (pixels == null) pixels = new int[rgb.length];
         System.arraycopy(rgb, 0, pixels, 0, rgb.length);
         waiting = wait;
@@ -239,13 +281,14 @@ public final class PlayerTest implements PlayerSession.Listener {
 
     private void nativeTest(String[] args) throws Exception {
         int number = Integer.parseInt(args[2]);
-        PlayerSession s = new PlayerSession(args[1], Math.abs(number), this);
+        boolean hd = args.length > 3 && args[3].equals("--hd");
+        PlayerSession s = new PlayerSession(args[1], Math.abs(number), this, hd, hd, null);
         s.mute(true);
         Thread thread = new Thread(s);
         thread.setDaemon(true);
         thread.start();
         try {
-            if (number == 5) cockpit(s, args);
+            if (number == 5 && !hd) cockpit(s, args);
             else if (number > 0) await(0, "first visible image", null, false, false);
             else {
                 thread.join(5000);
@@ -265,6 +308,7 @@ public final class PlayerTest implements PlayerSession.Listener {
             controls();
             File dir = new File(args[0], "library");
             storage(dir);
+            pack(dir);
             new PlayerTest().nativeTest(new String[]{"", new File(dir, "one.exe").getPath(), "-1"});
             System.out.println("Android storage, input and invalid load passed");
         } else {

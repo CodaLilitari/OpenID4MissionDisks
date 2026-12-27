@@ -15,7 +15,7 @@ void registerStaticRecompiledScripts(DirectorEngine& /*engine*/,
 }
 #endif
 
-DirectorEngine::DirectorEngine(const MovieData* movie) {
+DirectorEngine::DirectorEngine(const MovieData* movie, bool hdAudio) : audio_(hdAudio) {
     if (movie) reset(movie);
 }
 

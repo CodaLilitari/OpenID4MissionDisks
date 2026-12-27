@@ -248,16 +248,20 @@ std::vector<ScoreFrame> decodeDirector4Score(const uint8_t* b, size_t sz) {
     std::vector<ScoreFrame> frames;
     if (sz < 20) return frames;
 
-    // Director 4 VWSC/SCVW header:
-    // 0..3: totalSize (approx), 4..7: headerSize (0x14 = 20), ...
-    uint32_t hdrLen = beU32(b, 4);
-    size_t pos = (hdrLen >= 16 && hdrLen <= 64 && hdrLen < sz) ? hdrLen : 20;
+    // VWSC and SCVW store the end of the frame stream relative to its
+    // header. The enclosing chunk can also hold non-frame data (including
+    // 0xffff). Reading into it discards otherwise valid film loops.
+    const size_t end = beU32(b, 0);
+    if (end < 20 || end > sz) return {};
+    const uint32_t hdrLen = beU32(b, 4);
+    size_t pos = (hdrLen >= 16 && hdrLen <= 64) ? hdrLen : 20;
 
     std::vector<uint8_t> fb(50 * 20, 0); // 2 main channels (40 bytes) + 48 sprite channels (960 bytes)
-    while (pos + 2 <= sz) {
+    while (pos < end) {
+        if (end - pos < 2) return {};
         uint16_t fsize = beU16(b, pos);
         if (fsize == 0) break;
-        if (fsize < 2 || fsize > sz - pos) return {};
+        if (fsize < 2 || fsize > end - pos) return {};
         size_t endPos = pos + fsize;
         pos += 2;
         while (pos + 4 <= endPos) {

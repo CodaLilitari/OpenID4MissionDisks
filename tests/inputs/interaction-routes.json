@@ -6,7 +6,7 @@
       {"tick": 102, "frame": 25, "click_on": 0, "mouse_down": false},
       {"tick": 123, "frame": 29, "click_on": 3, "mouse_down": true, "sound2": 99},
       {"tick": 126, "frame": 32, "click_on": 3, "mouse_down": false, "sound1": 96, "sound2": 99},
-      {"tick": 229, "frame": 79, "click_on": 3, "mouse_down": false, "frame_crc32": 737984101}
+      {"tick": 229, "frame": 79, "click_on": 3, "mouse_down": false, "frame_crc32": 764794487}
     ]
   },
   "science": {
@@ -16,7 +16,7 @@
       {"tick": 120, "frame": 33, "click_on": 0, "mouse_down": false},
       {"tick": 123, "frame": 38, "click_on": 2, "mouse_down": true, "sound1": 170, "sound2": 168},
       {"tick": 126, "frame": 41, "click_on": 2, "mouse_down": false, "sound1": 170},
-      {"tick": 182, "frame": 64, "click_on": 2, "mouse_down": false, "frame_crc32": 1349009755},
+      {"tick": 182, "frame": 64, "click_on": 2, "mouse_down": false, "frame_crc32": 3548625157},
       {"tick": 222, "frame": 38, "click_on": 2, "mouse_down": false}
     ]
   },
@@ -27,7 +27,7 @@
       {"tick": 116, "frame": 105, "click_on": 0, "mouse_down": false},
       {"tick": 133, "frame": 108, "click_on": 13, "mouse_down": true, "sound2": 216},
       {"tick": 136, "frame": 112, "click_on": 13, "mouse_down": false, "sound2": 212},
-      {"tick": 137, "frame": 113, "click_on": 13, "mouse_down": false, "sound2": 212, "frame_crc32": 3957019993},
+      {"tick": 137, "frame": 113, "click_on": 13, "mouse_down": false, "sound2": 212, "frame_crc32": 1708038323},
       {"tick": 196, "frame": 126, "click_on": 13, "mouse_down": false}
     ]
   },
@@ -107,10 +107,12 @@
     "input": "bomber-controls.json",
     "frames": 342,
     "checkpoints": [
+      {"tick": 190, "frame": 209, "sound1": 0, "sound2": 0, "handlers": 45},
       {"tick": 259, "frame": 206, "click_on": 0, "mouse_down": false},
       {"tick": 260, "frame": 207, "click_on": 4, "mouse_down": true, "sound1": 207},
-      {"tick": 262, "frame": 209, "click_on": 4, "mouse_down": true, "sound1": 207, "frame_crc32": 3988027551},
+      {"tick": 262, "frame": 209, "click_on": 4, "mouse_down": true, "sound1": 207, "frame_crc32": 2513997520},
       {"tick": 263, "frame": 210, "click_on": 4, "mouse_down": false, "sound1": 207},
+      {"tick": 265, "frame": 212, "sound1": 0, "sound2": 205, "handlers": 270},
       {"tick": 342, "frame": 217, "click_on": 4, "mouse_down": false}
     ]
   },
@@ -121,7 +123,7 @@
       {"tick": 130, "frame": 98, "click_on": 0, "mouse_down": false},
       {"tick": 133, "frame": 97, "click_on": 37, "mouse_down": true},
       {"tick": 136, "frame": 100, "click_on": 37, "mouse_down": false},
-      {"tick": 164, "frame": 94, "click_on": 37, "mouse_down": false, "frame_crc32": 3450364072},
+      {"tick": 164, "frame": 94, "click_on": 37, "mouse_down": false, "frame_crc32": 980550408},
       {"tick": 233, "frame": 95, "click_on": 37, "mouse_down": false}
     ]
   }

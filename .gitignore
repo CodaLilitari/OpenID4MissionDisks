@@ -12,6 +12,8 @@
 *.dcr
 *.zip
 *.wav
+*.id4hd
+*.pcm
 *.png
 # These two player UI screenshots contain no original movie graphics.
 !docs/screenshots/linux-hub.png

@@ -1,3 +1,4 @@
+#include "player_options.hpp"
 #include "extract/projector_loader.hpp"
 #include "launcher/disk_catalog.hpp"
 #include "runtime/director_engine.hpp"
@@ -15,7 +16,8 @@ namespace fs = std::filesystem;
 namespace {
 
 struct Options {
-    std::string input, outDir;
+    std::string input, outDir, exportDir;
+    id4::Enhancements hd;
     int frames = 90;
     uint32_t seed = 0x1D401996u;
     bool all = false, stdio = false, json = false, click = false;
@@ -33,7 +35,11 @@ bool parse(int argc, char** argv, Options& o) {
     bool hasFrames = false;
     for (int i = 1; i < argc; ++i) {
         std::string_view a = argv[i];
-        if (a == "--all") o.all = true;
+        if (id4::readEnhancement(i, argc, argv, o.hd)) continue;
+        if (a == "--export-hd" && i + 1 < argc && o.exportDir.empty()) {
+            o.exportDir = argv[++i];
+            if (o.exportDir.empty()) return false;
+        } else if (a == "--all") o.all = true;
         else if (a == "--stdio") o.stdio = true;
         else if (a == "--json") o.json = true;
         else if (a == "--seed" && i + 1 < argc) {
@@ -54,6 +60,8 @@ bool parse(int argc, char** argv, Options& o) {
             o.input = a;
         } else return false;
     }
+    id4::selectPackDefaults(o.hd);
+    if (!o.exportDir.empty() && (o.stdio || !(o.hd.textures || o.hd.audio))) return false;
     return !o.input.empty() && !(o.stdio && (hasFrames || o.all || o.json || o.click));
 }
 
@@ -84,7 +92,12 @@ void state(id4::DirectorEngine& e) {
               << ",\"sound1\":" << e.audio().activeCastId(1) << ",\"sound2\":" << e.audio().activeCastId(2)
               << ",\"width\":" << s.width() << ",\"height\":" << s.height()
               << ",\"different_pixels\":" << differentPixels(s)
-              << ",\"frame_crc32\":" << s.framebufferCrc32() << "}\n" << std::flush;
+              << ",\"frame_crc32\":" << s.framebufferCrc32();
+    if (m.hdTextures || e.audio().outputRate() == id4::kHdRate) {
+        std::cout << ",\"display_width\":" << s.displayWidth() << ",\"display_height\":" << s.displayHeight()
+                  << ",\"output_rate\":" << e.audio().outputRate();
+    }
+    std::cout << "}\n" << std::flush;
 }
 
 void click(id4::DirectorEngine& e, int x, int y, bool twice) {
@@ -171,7 +184,12 @@ bool run(const std::string& path, const Options& o) {
         std::cerr << "[FAIL] " << err << "\n";
         return false;
     }
-    id4::DirectorEngine engine(&movie);
+    if (!id4::prepareMedia(movie, o.hd, err) ||
+        (!o.exportDir.empty() && !id4::exportMedia(movie, o.exportDir, err))) {
+        std::cerr << "[FAIL] " << err << "\n";
+        return false;
+    }
+    id4::DirectorEngine engine(&movie, o.hd.audio);
     engine.setHeadless(true);
     engine.rng().setSeed(o.seed);
     engine.startMovie();
@@ -228,6 +246,7 @@ int main(int argc, char** argv) try {
     if (!parse(argc, argv, o) || (o.stdio && fs::is_directory(o.input))) {
         std::cerr << "Usage: " << argv[0]
                   << " [--all] <exe_or_POWERDS_dir> [--frames N] [--seed N] [--out-dir dir]"
+                     " [--hd | --hd-audio | --hd-textures] [--hd-pack file.id4hd] [--export-hd dir]"
                      " [--click X,Y] [--json]\n";
         return 1;
     }

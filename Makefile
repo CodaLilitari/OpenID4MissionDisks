@@ -30,6 +30,9 @@ CORE_SRCS := \
 	src/extract/projector_loader.cpp \
 	src/runtime/lingo_value.cpp \
 	src/runtime/audio_mixer.cpp \
+	src/runtime/hd_audio.cpp \
+	src/runtime/hd_textures.cpp \
+	src/runtime/enhancements.cpp \
 	src/runtime/stage.cpp \
 	src/runtime/director_engine.cpp
 
@@ -146,6 +149,12 @@ win64-static: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/runtime/director_engine_static.o $
 		$(OBJ_WIN64)/recomp_scripts.o \
 		$(OBJ_WIN64)/platform/win32_main.o $(WIN_LDFLAGS) -o $(BUILD_DIR)/OpenID4MissionDisks-static.exe
 
+$(BUILD_DIR)/hd_test: tests/hd_test.cpp $(CORE_OBJS_LINUX)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+$(BUILD_DIR)/hd_test.exe: tests/hd_test.cpp $(CORE_OBJS_WIN64)
+	$(WIN_CXX) $(WIN_CXXFLAGS) $^ -static -static-libgcc -static-libstdc++ -o $@
+
 $(BUILD_DIR)/stage_test: tests/stage_test.cpp $(CORE_OBJS_LINUX)
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
@@ -153,7 +162,7 @@ $(BUILD_DIR)/stage_test_static: tests/stage_test.cpp $(filter-out $(OBJ_LINUX)/r
 	$(CXX) $(CXXFLAGS) -DID4_STATIC_RECOMP $^ -o $@
 
 # Build the synchronous presentation checks for a Windows test host.
-win64-stage-tests: $(BUILD_DIR)/stage_test.exe $(BUILD_DIR)/stage_test_static.exe
+win64-stage-tests: $(BUILD_DIR)/hd_test.exe $(BUILD_DIR)/stage_test.exe $(BUILD_DIR)/stage_test_static.exe
 
 $(BUILD_DIR)/stage_test.exe: tests/stage_test.cpp $(CORE_OBJS_WIN64)
 	$(WIN_CXX) $(WIN_CXXFLAGS) $^ -static -static-libgcc -static-libstdc++ -o $@
@@ -166,8 +175,9 @@ test-reference-static: headless-static $(BUILD_DIR)/stage_test_static
 		ID4_STAGE_TEST="$(abspath $(BUILD_DIR)/stage_test_static)" \
 		python3 -B -m unittest discover -s tests -p 'test_*reference.py' -v
 
-test: headless $(BUILD_DIR)/stage_test
+test: headless $(BUILD_DIR)/stage_test $(BUILD_DIR)/hd_test
 	$(BUILD_DIR)/stage_test
+	$(BUILD_DIR)/hd_test
 	ID4_HEADLESS="$(ID4_HEADLESS)" ID4_STAGE_TEST="$(abspath $(BUILD_DIR)/stage_test)" \
 		python3 -B -m unittest discover -s tests -v
 

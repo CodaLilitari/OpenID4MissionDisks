@@ -112,6 +112,16 @@ def build_scripted_projector(bytecode: bytes = b"\x03\x01", *,
     ) + cast_chunks, tempos=tempos, first_sprite=first_sprite)
 
 
+def build_score_with_trailer(size: int = 36) -> bytes:
+    # Both frame records are eight bytes long. The container continues
+    # beyond the declared score with metadata that looks like a bad frame.
+    data = bytearray(build_scripted_projector(tempos=(10, 20)))
+    start = data.index(b"CSWV") + 8
+    struct.pack_into(">I", data, start, size)
+    struct.pack_into(">H", data, start + 36, 0xffff)
+    return bytes(data)
+
+
 def build_polling_projector() -> bytes:
     # Read mouseDown (name 1), exit on false, otherwise jump back to the read.
     polling = b"\x5f\x01\x55\x04\x54\x04\x01"
@@ -138,6 +148,12 @@ class TestDirector4Parser(unittest.TestCase):
         self.assertEqual(info["default_tempo"], 12)
         self.assertEqual(info["frames"], 1)
         self.assertEqual(info["labels"], [(1, "start")])
+
+    def test_score_stops_at_declared_size(self) -> None:
+        self.assertEqual(id4_verify.parse_director4_summary(build_score_with_trailer())["frames"], 2)
+        for size in (0, 19, 29, 35, 38, 39):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                id4_verify.parse_director4_summary(build_score_with_trailer(size))
 
     def test_optional_retail_dir(self) -> None:
         retail = os.environ.get("ID4_POWERDS_DIR")

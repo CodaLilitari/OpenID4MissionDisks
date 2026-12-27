@@ -40,7 +40,10 @@ Across all 11 disks, there are **2,491 cast members** spanning exactly 6 types (
 
 ## 4. Score (`VWSC`) & Film Loops (`SCVW`)
 
-Director 4 scores have a 20-byte header followed by variable-length delta-compressed frame records writing into a 1,000-byte state buffer (`50 × 20` bytes):
+In both chunk types, bytes `0..3` of the payload are a big-endian offset to the end of the frame records, measured from the start of that payload. Bytes `4..7` give the header size. All 11 main scores and 94 film loops on the [cataloged disks](../data/known-files.json) end exactly at the declared offset. On 35 loops the next 348 bytes start with `ff ff`. Reading that as another frame length caused the earlier decoder to reject 818 valid frames. Keep the stream boundary separate from the enclosing chunk size.
+
+After the 20-byte header, delta-compressed records update a 1,000-byte state buffer (50 × 20 bytes). The offsets below refer to that buffer.
+
 - Bytes `0..19`: Main channel 1 (soundType1 at `1`, transition flags/chunk/type at `2,3,5`, tempo at `4`, `sound1` u16 at `6`, `sound2` u16 at `8`, soundType2 at `10`, `actionId` frame script u16 at `16`).
 - Bytes `20..39`: Palette channel (`paletteId` i16 at `20`).
 - Bytes `40..999`: 48 sprite channels (`20` bytes each):

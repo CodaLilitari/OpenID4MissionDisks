@@ -22,6 +22,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Set;
@@ -32,7 +34,7 @@ import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 public final class MissionActivity extends Activity {
-    static final int FOLDER = 3, DOCUMENTS = 4;
+    static final int FOLDER = 3, DOCUMENTS = 4, PACK = 5;
     private static final int INK = 0xff09131b, PANEL = 0xff102331, PAPER = 0xffedf6f8;
     private static final int GREEN = 0xff6ce9be, MUTED = 0xffa3b9c8, STROKE = 0xff2c4453;
     private static final Typeface MONO = Typeface.create("monospace", Typeface.BOLD);
@@ -40,6 +42,8 @@ public final class MissionActivity extends Activity {
     private final ExecutorService storage = Executors.newSingleThreadExecutor();
     private final ExecutorService playback = Executors.newSingleThreadExecutor();
     private Library library;
+    private HdPack hdPack;
+    private boolean hdTextures, hdAudio, usePack;
     private Set<Integer> available = Collections.emptySet();
     private boolean busy, resumed, muted, pad, waiting;
     private LinearLayout toolbar;
@@ -53,6 +57,10 @@ public final class MissionActivity extends Activity {
         super.onCreate(state);
         muted = getPreferences(MODE_PRIVATE).getBoolean("muted", false);
         pad = getPreferences(MODE_PRIVATE).getBoolean("pad", false);
+        hdPack = new HdPack(getNoBackupFilesDir());
+        hdTextures = getPreferences(MODE_PRIVATE).getBoolean("hdTextures", false);
+        hdAudio = getPreferences(MODE_PRIVATE).getBoolean("hdAudio", false);
+        usePack = getPreferences(MODE_PRIVATE).getBoolean("usePack", false) && hdPack.file.isFile();
         try {
             library = new Library(this);
         } catch (Exception e) {
@@ -170,7 +178,7 @@ public final class MissionActivity extends Activity {
         body.addView(header);
         gap(body, 12);
         String hint = message;
-        if (busy) hint = "Checking disk files…";
+        if (busy && hint == null) hint = "Checking disk files…";
         if (hint == null) hint = available.isEmpty()
                 ? "Choose your POWERDS folder or select the original .exe files. Verified copies stay on this device."
                 : "Tap a disk to play. Use a fresh tap for each opening card.";
@@ -189,6 +197,13 @@ public final class MissionActivity extends Activity {
         gap(actions, 10);
         fill(actions, files);
         body.addView(actions);
+        gap(body, 8);
+        String mode = hdTextures ? (hdAudio ? "2×  ·  48 kHz" : "2×") : (hdAudio ? "48 kHz" : "Original");
+        if (usePack && (hdTextures || hdAudio)) mode += "  +  pack";
+        TextView settings = button("Picture & sound   ·   " + mode, false, view -> enhancements());
+        settings.setEnabled(!busy);
+        settings.setAlpha(busy ? 0.45f : 1f);
+        body.addView(settings);
         gap(body, 12);
         int columns = getResources().getConfiguration().screenWidthDp >= 620 ? 2 : 1;
         for (int i = 0; i < library.disks.size(); i += columns) {
@@ -204,6 +219,66 @@ public final class MissionActivity extends Activity {
         setContentView(scroll);
     }
 
+    private void enhancements() {
+        if (busy || session != null) return;
+        boolean installed = hdPack.file.isFile();
+        String[] labels = installed
+                ? new String[]{"HD textures  ·  2×", "HD sound  ·  48 kHz", "Use imported pack"}
+                : new String[]{"HD textures  ·  2×", "HD sound  ·  48 kHz"};
+        boolean[] selected = installed ? new boolean[]{hdTextures, hdAudio, usePack}
+                : new boolean[]{hdTextures, hdAudio};
+        new AlertDialog.Builder(this).setTitle("Picture & sound")
+                .setMultiChoiceItems(labels, selected, (dialog, which, value) -> selected[which] = value)
+                .setPositiveButton("Apply", (dialog, which) -> {
+                    hdTextures = selected[0];
+                    hdAudio = selected[1];
+                    usePack = installed && selected[2];
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("hdTextures", hdTextures)
+                            .putBoolean("hdAudio", hdAudio).putBoolean("usePack", usePack).apply();
+                    message = null;
+                    hub();
+                })
+                .setNegativeButton("Cancel", null)
+                .setNeutralButton(installed ? "Replace pack" : "Import pack", (dialog, which) -> {
+                    Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                            .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try {
+                        startActivityForResult(open, PACK);
+                    } catch (ActivityNotFoundException e) {
+                        toast("No document picker available.");
+                    }
+                }).show();
+    }
+
+    private void importPack(Intent data) {
+        if (busy || session != null || data.getData() == null) return;
+        busy = true;
+        message = "Checking HD pack…";
+        hub();
+        storage.execute(() -> {
+            boolean saved = false;
+            try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+                hdPack.save(in);
+                saved = true;
+            } catch (IOException | RuntimeException | LinkageError ignored) {
+                // Invalid or unreadable input cannot replace the previous pack.
+            }
+            final boolean success = saved;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                busy = false;
+                message = success ? "Pack imported. Choose the enhancements to use."
+                        : "Could not import this file. Choose a valid .id4hd pack up to 512 MiB.";
+                if (success) {
+                    usePack = true;
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("usePack", true).apply();
+                }
+                hub();
+                if (success && resumed) enhancements();
+            });
+        });
+    }
+
     private void about() {
         new AlertDialog.Builder(this).setTitle("OpenID4 Mission Disks")
                 .setMessage("Tap to advance opening cards. Touch and hold to inspect an object. Drag to move it. "
@@ -212,6 +287,8 @@ public final class MissionActivity extends Activity {
                         + "Return with Disks or Back. Restart resets the current mission. "
                         + "Double-tap for a double-click. For an Option-click, hold Pointer or Touch, then tap. "
                         + "Space advances cards. F1 through F11 select disks. R restarts.\n\n"
+                        + "Picture & sound can smooth the artwork and resample the sound on this device. "
+                        + "A .id4hd replacement pack is optional. Clear both HD options to restore the originals.\n\n"
                         + "The player reads verified 1996 Director movies as data. It never runs a Windows program. "
                         + "Clearing app data removes local copies. The originals are untouched.\n\n"
                         + "Project lead · Andrei Kiralv\nRuntime · Vespera\nPlayback and Android · Coda\n\n"
@@ -237,13 +314,16 @@ public final class MissionActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if ((request == DOCUMENTS || request == FOLDER) && result == RESULT_OK && data != null) {
+        if (request == PACK && result == RESULT_OK && data != null) {
+            importPack(data);
+        } else if ((request == DOCUMENTS || request == FOLDER) && result == RESULT_OK && data != null) {
             refresh(data, request == FOLDER);
         }
     }
 
     private void refresh(Intent selection, boolean tree) {
         busy = true;
+        message = null;
         hub();
         storage.execute(() -> {
             String info = selection == null ? null : library.importSelection(selection, tree);
@@ -364,7 +444,8 @@ public final class MissionActivity extends Activity {
             }
         }
         Display display = new Display();
-        session = new PlayerSession(path.getAbsolutePath(), selected, display);
+        session = new PlayerSession(path.getAbsolutePath(), selected, display, hdTextures, hdAudio,
+                usePack ? hdPack.file.getAbsolutePath() : null);
         screen = display.stage = new StageView(this, session);
         screen.setPadMode(pad);
         game.addView(screen, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));

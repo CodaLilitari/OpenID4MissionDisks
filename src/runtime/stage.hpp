@@ -74,6 +74,12 @@ public:
     const std::vector<uint32_t>& framebuffer() const { return fb_; }
     uint32_t framebufferCrc32() const;
 
+    // A second surface keeps high-resolution colour out of Director's
+    // palette operations, hit tests, trace CRCs and script state.
+    const std::vector<uint32_t>& display() const { return hd_.empty() ? fb_ : hd_; }
+    int displayWidth() const { return hd_.empty() ? width_ : width_ * 2; }
+    int displayHeight() const { return hd_.empty() ? height_ : height_ * 2; }
+
     // Write current framebuffer to a PNG file (zero external dependencies)
     bool savePng(const std::string& path) const;
 
@@ -81,11 +87,17 @@ private:
     void advanceFilmLoop(RuntimeSprite& sp) const;
     void drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
                     const std::unordered_map<int, std::string>& fieldTexts, int depth);
-    void drawBitmap(const BitmapData& bm, const RuntimeSprite& sp, int dstX, int dstY, int dstW, int dstH);
+    void drawBitmap(const BitmapData& bm, const RuntimeSprite& sp, int dstX, int dstY,
+                    int dstW, int dstH, bool nested);
     void drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, int dstY, int dstW, int dstH);
     void drawText(const CastMember& cm, const std::string& txt, const RuntimeSprite& sp,
                   int dstX, int dstY, int dstW, int dstH);
     void blendPixel(int x, int y, uint32_t srcRgb, uint8_t ink, uint8_t blendAmount, uint8_t alpha255 = 255);
+
+    uint32_t composite(uint32_t dst, uint32_t srcRgb, uint8_t ink, uint8_t blend,
+                       uint8_t alpha, bool indexed) const;
+    void drawPixel(int x, int y, uint32_t rgb, uint8_t ink, uint8_t blend, uint8_t alpha,
+                   const uint32_t* texture, int stride);
 
     const MovieData* movie_ = nullptr;
     int width_ = 640;
@@ -99,12 +111,16 @@ private:
         uint8_t color = 0;
         std::array<RuntimeSprite, 48> sprites;
         std::unordered_map<int, std::string> fields;
-        std::vector<uint32_t> pixels;
+        std::vector<uint32_t> pixels, hd;
     } cache_;
     std::vector<uint32_t> fb_;
-    std::vector<uint32_t> trailsFb_;
+    std::vector<uint32_t> hd_;
+    std::vector<uint32_t> trailsFb_, trailsHd_;
     bool hasTrails_ = false;
 };
+
+bool saveRgbPng(const std::string& path, const std::vector<uint32_t>& pixels, int width, int height);
+uint32_t crc32Bytes(const uint8_t* data, size_t count, uint32_t seed = 0);
 
 // Built-in 8x8 bitmap font text drawing helper (also used by launcher hub UI!)
 void drawBitmapText(std::vector<uint32_t>& fb, int fbW, int fbH, int x, int y,

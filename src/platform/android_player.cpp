@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <thread>
@@ -38,13 +39,13 @@ public:
 
 private:
 #ifdef __ANDROID__
-    static AAudioStream* open() {
+    AAudioStream* open() {
         AAudioStreamBuilder* builder = nullptr;
         if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK) return nullptr;
         AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_OUTPUT);
         AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
         AAudioStreamBuilder_setChannelCount(builder, 2);
-        AAudioStreamBuilder_setSampleRate(builder, AudioMixer::kOutputRate);
+        AAudioStreamBuilder_setSampleRate(builder, mixer_.outputRate());
         AAudioStream* result = nullptr;
         const auto status = AAudioStreamBuilder_openStream(builder, &result);
         AAudioStreamBuilder_delete(builder);
@@ -56,7 +57,11 @@ private:
 #endif
     void write() {
         constexpr int frames = 512;
-        constexpr double ms = frames * 1000.0 / AudioMixer::kOutputRate;
+        const int rate = mixer_.outputRate();
+        const double ms = frames * 1000.0 / rate;
+        // Round up to an integral interval, as sleep_for does. Keeping the
+        // conversion integral also works on older ARM64 Android translators.
+        const auto interval = std::chrono::nanoseconds((1'000'000'000LL * frames + rate - 1) / rate);
 #ifdef __ANDROID__
         std::array<int16_t, 2 * frames> samples{};
         AAudioStream* stream = nullptr;
@@ -100,7 +105,7 @@ private:
 #endif
             // Lingo soundBusy must still expire when output is muted or absent.
             mixer_.advanceHeadless(ms);
-            std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(ms));
+            std::this_thread::sleep_for(interval);
         }
 #ifdef __ANDROID__
         close();
@@ -134,9 +139,9 @@ class Playback {
 
     void show() {
         if (paused || engine.quitRequested()) return;
-        const auto& buffer = engine.stage().framebuffer();
-        if (buffer.size() != width * height) { quit(); return; }
-        env->SetIntArrayRegion(pixels, 0, width * height, reinterpret_cast<const jint*>(buffer.data()));
+        const auto& buffer = engine.stage().display();
+        if (buffer.size() != size_t(env->GetArrayLength(pixels))) { quit(); return; }
+        env->SetIntArrayRegion(pixels, 0, jsize(buffer.size()), reinterpret_cast<const jint*>(buffer.data()));
         if (!env->ExceptionCheck()) {
             env->CallVoidMethod(peer, present, pixels, jboolean(engine.waitingForInput()));
         }
@@ -198,12 +203,12 @@ class Playback {
     }
 
 public:
-    Playback(JNIEnv* e, jobject session, const id4::MovieData* movie)
-        : env(e), peer(session), engine(movie), speaker(engine.audio()) {
+    Playback(JNIEnv* e, jobject session, const id4::MovieData* movie, bool hdAudio)
+        : env(e), peer(session), engine(movie, hdAudio), speaker(engine.audio()) {
         auto cls = env->GetObjectClass(peer);
         poll = env->GetMethodID(cls, "poll", "(IZ)I");
         present = env->GetMethodID(cls, "present", "([IZ)V");
-        pixels = env->NewIntArray(width * height);
+        pixels = env->NewIntArray(jsize(engine.stage().display().size()));
     }
 
     void run() {
@@ -251,7 +256,7 @@ public:
 } // namespace
 
 JNIEXPORT jstring JNICALL Java_org_openid4_missiondisks_PlayerSession_play(
-    JNIEnv* env, jobject session, jstring path, jint number) {
+    JNIEnv* env, jobject session, jstring path, jint number, jboolean textures, jboolean audio, jstring pack) {
     if (!path) return env->NewStringUTF("Select a disk first.");
     const char* chars = env->GetStringUTFChars(path, nullptr);
     if (!chars) return nullptr;
@@ -266,10 +271,34 @@ JNIEXPORT jstring JNICALL Java_org_openid4_missiondisks_PlayerSession_play(
             movie->stageWidth != width || movie->stageHeight != height) {
             return env->NewStringUTF("This disk could not be verified. Try importing it again.");
         }
-        auto player = std::make_unique<Playback>(env, session, movie.get());
+        id4::Enhancements hd{bool(textures), bool(audio), {}};
+        if (pack && (hd.textures || hd.audio)) {
+            const auto* name = env->GetStringUTFChars(pack, nullptr);
+            if (!name) return nullptr;
+            hd.pack = name;
+            env->ReleaseStringUTFChars(pack, name);
+        }
+        if (!id4::prepareMedia(*movie, hd, error)) return env->NewStringUTF(error.c_str());
+        auto player = std::make_unique<Playback>(env, session, movie.get(), hd.audio);
         player->run();
         return nullptr;
     } catch (const std::exception&) {
         return env->NewStringUTF("The player could not open this disk.");
     }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_org_openid4_missiondisks_PlayerSession_checkPack(
+    JNIEnv* env, jclass, jstring path) {
+    if (!path) return JNI_FALSE;
+    const auto* name = env->GetStringUTFChars(path, nullptr);
+    if (!name) return JNI_FALSE;
+    bool valid = false;
+    try {
+        const auto disks = std::filesystem::path(name).parent_path() / "disks";
+        valid = id4::validatePack(name, disks.string());
+    } catch (const std::exception&) {
+        // Preserve the current pack on any I/O or resource failure.
+    }
+    env->ReleaseStringUTFChars(path, name);
+    return jboolean(valid);
 }

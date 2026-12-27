@@ -15,8 +15,8 @@ import android.view.KeyEvent;
  * frame without waiting for a display refresh during an updateStage loop. */
 final class StageView extends View {
     private final PlayerSession player;
-    private final int[] pending = new int[Viewport.WIDTH * Viewport.HEIGHT];
-    private final Bitmap bitmap = Bitmap.createBitmap(Viewport.WIDTH, Viewport.HEIGHT, Bitmap.Config.ARGB_8888);
+    private final int[] pending;
+    private final Bitmap bitmap;
     private final Rect destination = new Rect();
     private final Paint paint = new Paint();
     private Viewport viewport = new Viewport(0, 0);
@@ -31,6 +31,9 @@ final class StageView extends View {
     StageView(Context context, PlayerSession player) {
         super(context);
         this.player = player;
+        int width = player.scale * Viewport.WIDTH, height = player.scale * Viewport.HEIGHT;
+        pending = new int[width * height];
+        bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         pointer = new Pointer(player, ViewConfiguration.get(context).getScaledTouchSlop(),
                 ViewConfiguration.getDoubleTapTimeout());
         longPress = pointer::hold;
@@ -54,7 +57,7 @@ final class StageView extends View {
     @Override protected void onDraw(Canvas canvas) {
         synchronized (pending) {
             if (dirty) {
-                bitmap.setPixels(pending, 0, Viewport.WIDTH, 0, 0, Viewport.WIDTH, Viewport.HEIGHT);
+                bitmap.setPixels(pending, 0, bitmap.getWidth(), 0, 0, bitmap.getWidth(), bitmap.getHeight());
                 dirty = false;
             }
         }
@@ -76,6 +79,8 @@ final class StageView extends View {
     @Override protected void onSizeChanged(int w, int h, int oldWidth, int oldHeight) {
         cancelTouch();
         viewport = new Viewport(w, h);
+        paint.setFilterBitmap(player.scale > 1 && (viewport.width % bitmap.getWidth() != 0
+                || viewport.height % bitmap.getHeight() != 0));
         destination.set(viewport.left, viewport.top, viewport.left + viewport.width,
                 viewport.top + viewport.height);
     }

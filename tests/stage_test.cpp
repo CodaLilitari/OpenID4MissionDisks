@@ -10,6 +10,7 @@
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -118,6 +119,103 @@ void checkScaling(MovieData& movie) {
           stage.pointInSprite(1, 6, 6), "clipped bitmap sampling");
 }
 
+void checkReducedSprites() {
+    MovieData movie;
+    movie.stageWidth = 8;
+    movie.stageHeight = 4;
+    auto& cast = movie.cast[1];
+    cast.type = CastType::Bitmap;
+    auto& bm = cast.bitmap;
+    bm.bitDepth = 1;
+    bm.width = 6;
+    bm.height = 1;
+    bm.pixels = {1, 0, 0, 1, 1, 1};
+    bm.matteMask = bm.pixels;
+    Stage stage;
+    stage.reset(&movie);
+    auto& sp = stage.sprite(1);
+    sp.castId = 1;
+    sp.stretch = true;
+    sp.width = 3;
+    sp.height = 1;
+    sp.foreColor = 35;
+    sp.backColor = 0;
+    for (int ink : {8, 36}) {
+        sp.ink = uint8_t(ink);
+        stage.render({});
+        for (int x = 0; x < 3; ++x) {
+            check(stage.pointInSprite(1, x, 0) == (x == 2) &&
+                  stage.framebuffer()[x] == (x == 2 ? 0xffff0000 : 0xff000000),
+                  "reduced monochrome ink and target");
+        }
+    }
+    bm.bitDepth = 8;
+    bm.pixels = {0, 35, 35, 0, 11, 35};
+    bm.matteMask.assign(6, 1);
+    stage.render({});
+    for (int x = 0; x < 3; ++x) {
+        check(stage.framebuffer()[x] == 0xffff0000 && stage.pointInSprite(1, x, 0),
+              "reduced color index and target");
+    }
+    bm.pixels = {255, 35, 35, 255, 35, 35};
+    sp.ink = 33;
+    stage.render({});
+    check(stage.framebuffer()[0] == 0xff880000 && stage.framebuffer()[1] == 0xff880000 &&
+          stage.framebuffer()[2] == 0xffff0000, "reduced additive intensity");
+
+    // The Windows stripe chart tests white connected to the edge as
+    // well as enclosed white. Saturated addition uses the color of both.
+    stage.setStageColor(253);
+    bm.pixels = {0, 35, 35, 0, 0, 0};
+    bm.matteMask = {0, 1, 1, 0, 0, 0};
+    stage.render({});
+    check(stage.framebuffer()[0] == 0xffff9999 && stage.framebuffer()[1] == 0xffff9999 &&
+          stage.framebuffer()[2] == 0xffffffff, "white in reduced additive pairs");
+    sp.width = 6;
+    stage.render({});
+    check(stage.framebuffer()[0] == 0xffffffff && stage.framebuffer()[1] == 0xffff3333,
+          "stretch flag preserves additive edge white at native size");
+    sp.stretch = false;
+    stage.render({});
+    check(stage.framebuffer()[0] == 0xff222222 && stage.framebuffer()[1] == 0xffff3333,
+          "exterior matte on unstretched addition");
+}
+
+void checkLoopInk() {
+    MovieData movie;
+    movie.stageWidth = movie.stageHeight = 4;
+    movie.hdTextures = true;
+    auto& item = movie.cast[1];
+    item.type = CastType::Bitmap;
+    item.bitmap.width = 2;
+    item.bitmap.height = 1;
+    item.bitmap.bitDepth = 8;
+    item.bitmap.pixels = {10, 0};
+    auto& loop = movie.cast[2];
+    loop.type = CastType::FilmLoop;
+    loop.filmLoop.frames.resize(1);
+    auto& child = loop.filmLoop.frames.front().channels[0];
+    child.castId = 1;
+    child.ink = 36;
+    child.backColor = 0;
+    Stage stage;
+    stage.reset(&movie);
+    auto& parent = stage.sprite(1);
+    parent.castId = 2;
+    parent.blend = 255;
+    parent.ink = 38;
+    for (auto [amount, color] : std::array<std::pair<uint8_t, uint32_t>, 9>{{
+            {255, 0xff000000}, {223, 0xff111111}, {191, 0xff333300},
+            {159, 0xff666600}, {128, 0xff996633}, {96, 0xff999933},
+            {64, 0xffcc9933}, {32, 0xffff9933}, {0, 0xffffcc33}}}) {
+        child.blend = amount;
+        stage.render({});
+        check(stage.framebuffer()[0] == color && stage.framebuffer()[1] == 0xff000000,
+              "child ink, indexed fade and transparent key");
+        if (amount == 128) check(stage.display()[0] == 0xff80661a, "HD fade retains intermediate colors");
+    }
+}
+
 void checkMatte(MovieData& movie) {
     auto& member = movie.cast[5];
     member.type = CastType::Bitmap;
@@ -144,6 +242,23 @@ void checkMatte(MovieData& movie) {
     check(pixel(0, 0) == 0xff000000 && !stage.pointInSprite(1, 0, 0), "matte exterior");
     check(pixel(1, 2) == 0xffffcc00 && stage.pointInSprite(1, 1, 2), "matte foreground");
     check(pixel(2, 2) == 0xffffffcc && stage.pointInSprite(1, 2, 2), "enclosed matte background");
+    auto& other = stage.sprite(2);
+    other = sp;
+    other.locH = 3;
+    check(!stage.intersects(1, 2) && !stage.intersects(2, 1), "empty matte overlap");
+    other.locH = 2;
+    check(stage.intersects(1, 2) && stage.intersects(2, 1), "one opaque column intersects");
+    other.locH = 3;
+    other.ink = 0;
+    check(stage.intersects(1, 2), "rectangular collision for a non-matte pair");
+    other.ink = 8;
+    stage.setSpriteRect(1, -16000, -10000, -6000, 0);
+    stage.setSpriteRect(2, -10000, -10000, 0, 0);
+    check(!stage.intersects(1, 2), "transparent overlap on enlarged offstage sprites");
+    --other.locH;
+    check(stage.intersects(1, 2) && stage.intersects(2, 1), "one destination column intersects");
+    stage.setSpriteRect(1, 0, 0, 5, 5);
+    other = {};
     sp.ink = 36;
     stage.render({});
     check(pixel(2, 2) == 0xff000000, "background-transparent ink omits zero bits");
@@ -156,7 +271,7 @@ void checkIndexedAddition() {
     MovieData movie;
     movie.stageWidth = movie.stageHeight = 256;
     movie.defaultPalette = -1;
-    // Each column selects one background index, each row one foreground.
+    // Each row selects one background index, each column one foreground.
     Stage stage;
     stage.reset(&movie);
     for (int layer = 1; layer <= 2; ++layer) {
@@ -164,10 +279,11 @@ void checkIndexedAddition() {
         member.type = CastType::Bitmap;
         auto& bitmap = member.bitmap;
         bitmap.width = bitmap.height = 256;
+        bitmap.bitDepth = 8;
         bitmap.pixels.reserve(256 * 256);
         for (int y = 0; y < 256; ++y) {
             for (int x = 0; x < 256; ++x) {
-                bitmap.pixels.push_back(uint8_t(layer == 1 ? x : y));
+                bitmap.pixels.push_back(uint8_t(layer == 1 ? y : x));
             }
         }
         auto& sprite = stage.sprite(layer);
@@ -189,6 +305,51 @@ void checkIndexedAddition() {
     // Bright red and amber over dark red, as in the open panel.
     check(pixels[35 * 256 + 218] == 0xffff0000 && pixels[16 * 256 + 218] == 0xffff9933,
           "saturated panel colors");
+
+    // Each digest covers the RGB output for all 65,536 ordered pairs
+    // from the isolated Win16 color chart, independent of our renderer.
+    auto chart = [&](uint8_t ink, uint8_t blend, const char* reference) {
+        stage.sprite(2).ink = ink;
+        stage.sprite(2).blend = blend;
+        stage.render({});
+        std::vector<uint8_t> rgb;
+        rgb.reserve(256 * 256 * 3);
+        for (uint32_t pixel : stage.framebuffer()) {
+            rgb.push_back(uint8_t(pixel >> 16));
+            rgb.push_back(uint8_t(pixel >> 8));
+            rgb.push_back(uint8_t(pixel));
+        }
+        check(computeSha1Hex(rgb.data(), rgb.size()) == reference, "Windows palette chart");
+    };
+    chart(33, 0, "133f715e48c6dabd04e158bb02e3dffb7771c694");
+    chart(35, 0, "a9d84228fe485de5a2f83160f563f45ff16c1b01");
+    chart(37, 0, "842dfcea8288d85c2e8fc28613dd67f66000a8bb");
+    chart(38, 0, "78412e72e0ef859c8e9cc8af6dcf882d09a15ee7");
+    chart(39, 0, "46a2ce946d38b5e604e5ff0a965b155046004857");
+    chart(32, 0, "9b5fda7bd544f17368f7cb71c062d151f2e3a25d");
+    chart(32, 23, "9fd3caafc5f85e54f087ab363b14d39c07bd3d24");
+    chart(32, 32, "87576df4851f52abfab893765ee3543a0a4b1384");
+    chart(32, 34, "0e3541d9e767c86b29c884366d8b0b64dbf8dff2");
+    chart(32, 128, "bfca2ffbd485fc4f5156fc466e9277ff4d6808fa");
+    chart(32, 223, "ad6accee71e1a6504a0d8ff5d54bb94b91b45563");
+    chart(32, 255, "db534d799af95088544bc8b1b71572b58e025e9d");
+    chart(36, 128, "47dc5d968f157bdf0bb76a2705811e0bceccf49f");
+    // Pairs in one row of a horizontally reduced image.
+    auto& upper = movie.cast[2].bitmap;
+    upper.width = 512;
+    upper.pixels.clear();
+    for (int y = 0; y < 256; ++y) {
+        for (int x = 0; x < 256; ++x) {
+            upper.pixels.push_back(uint8_t(x));
+            upper.pixels.push_back(uint8_t(y));
+        }
+    }
+    stage.setSpriteRect(2, 0, 0, 256, 256);
+    movie.cast[1].bitmap.pixels.assign(256 * 256, 255);
+    chart(0, 0, "678996d0e403e78973b5c791669ac3673a82e4d5");
+    chart(36, 0, "51fb6e6909b938caaa1abb392fbfa364be6249c8");
+    movie.cast[1].bitmap.pixels.assign(256 * 256, 253);
+    chart(33, 0, "d50a9db25223a0486febdeedda7f055a79e2aa58");
 }
 
 void checkInks(MovieData& movie) {
@@ -398,6 +559,7 @@ void checkBeam(DirectorEngine& engine) {
         engine.stepFrame(engine.framePeriodMs());
     }
     check(engine.currentFrame() == 206, "flight alignment");
+    check(engine.stage().sprite(46).castId == 90, "unexpected damage before flight input");
     engine.onMouseMove(399, 85);
     int updates = 0;
     engine.setPumpCallback([&](bool present) {
@@ -411,17 +573,42 @@ void checkBeam(DirectorEngine& engine) {
             }
         }
         if (updates == 1) {
+            // There is a short pre-impact image before the sampled hit.
+            check(std::count(mask.begin(), mask.end(), 2) == 465, "missing enclosed beam background");
+            return;
+        }
+        if (updates <= 4) {
             check(computeSha1Hex(mask.data(), mask.size()) == "b2f890b80d2d47c8b0a8f1866a090dbf2ea6d205",
                   "beam color masks differ from Windows samples");
         } else {
             check(std::all_of(mask.begin(), mask.end(), [](uint8_t value) { return value == 0; }),
                   "beam still visible after redraw");
         }
+        // The Windows player showed three hit states, then a clear stage.
+        // Hash the entire interior including the meter and the other craft.
+        constexpr const char* frames[] = {
+            "3e9f0c7157558441d8acc30c284c7b9dc5915a0c",
+            "19047a1d6f5e5a10994bec993152401199ac82ea",
+            "126c75156e826d10675475d33b03be992fc7fa51",
+            "57342e2c124ff93b1a669172818bf98cf5ae6718"
+        };
+        std::vector<uint8_t> rgb;
+        rgb.reserve(638 * 478 * 3);
+        for (int y = 1; y < 479; ++y) {
+            for (int x = 1; x < 639; ++x) {
+                uint32_t pixel = engine.stage().framebuffer()[y * 640 + x];
+                rgb.push_back(uint8_t(pixel >> 16));
+                rgb.push_back(uint8_t(pixel >> 8));
+                rgb.push_back(uint8_t(pixel));
+            }
+        }
+        check(computeSha1Hex(rgb.data(), rgb.size()) == frames[std::min(updates - 2, 3)],
+              "interior differs during hit sequence");
     });
     engine.setHeadless(false);
     engine.onMouseDown(399, 85);
     engine.setPumpCallback({});
-    check(engine.clickOn() == 4 && updates == 3, "unexpected beam redraw count or control");
+    check(engine.clickOn() == 4 && updates == 6, "unexpected beam redraw count or control");
     engine.onMouseUp(399, 85);
 }
 
@@ -457,6 +644,8 @@ int main(int argc, char** argv) {
     movie.cast[1].type = id4::CastType::Shape;
     checkLights(movie);
     checkScaling(movie);
+    checkReducedSprites();
+    checkLoopInk();
     checkMatte(movie);
     checkIndexedAddition();
     checkInks(movie);

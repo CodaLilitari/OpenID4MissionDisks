@@ -52,24 +52,28 @@ The Windows x64 test client posted input to its own window on a private desktop 
 
 ## Other disks
 
-The [input routes](../tests/inputs/interaction-routes.json) check the local score, clicked channel and selected sound IDs and frame checksums. The [Windows samples](../tests/inputs/interactions-windows.json) independently check 48 original-player observations. A separate in-memory test checks a transient on Disk 10 between score steps. A region match applies only to the indicated region. The last column counts differing RGB pixels across the **entire interior** at each sample, including outside the checked region.
+The [input routes](../tests/inputs/interaction-routes.json) check the local score, clicked channel, selected sound IDs and frame checksums. The [Windows samples](../tests/inputs/interactions-windows.json) compare **86 native steps** on the ten other disks against original-player captures. The full interior agrees at 81. At the other five only the specified area or color mask agrees. A step with multiple checks counts once. The separate Disk 10 beam test runs between steps.
 
-| Disk | Control and native press tick | Matching observation and native sample ticks | Interior differences |
-| --- | --- | --- | ---: |
-| 1 `supreme` | Moving red target, 123 | Right half at 102 and 229. The selected scene changes 135,573 pixels there. | 1,897 / 1,161 |
-| 2 `science` | (308, 379), 123 | Upper glyph area at 120 and 182. The lower translation band still differs. | 6,093 / 3,685 |
-| 3 `warrior` | (344, 251), 133 | Two green intensity masks at 116 and 137. They distinguish 1,132 and 974 pixels after activation. Other colors in that region differ. | 262 / 16 |
-| 4 `nav` | (318, 237), 63 | Interior at 60 and 66 | 0 / 0 |
-| 6 `dave` | (261, 301), 163 | Interior at 135, 167, 169, 172, 217 and 219 | 0 at all six |
-| 7 `prez` | (340, 420), 199 | Interior at 15, 73, 76, 79, 82, 85, 157, 196, 264 and 265. The central display changes by 2,855 pixels between 196 and 265. | 0 at all ten |
-| 8 `alien_f` | (606, 179), 55, then (572, 209), 94 | Interior at 52, 54, 59, 62, 65, 68, 93, 94 and 95 | 0 at all nine |
-| 9 `f18` | Same two controls | Interior at 52, 54, 60, 63, 65, 74, 90, 92, 94 and 95 | 0 at all ten |
-| 10 `bomber` | (399, 85), 260 | Ship strip at 259, 260 and 262 | 1,392 / 1,125 / 440 |
-| 11 `area51` | (238, 467), 133 | Right half at 130 and 164, after the lights settle | 1,134 / 2,284 |
+| Disk | Control and native press tick | Matching native sample ticks | Limited checks and differing pixels across the interior |
+| --- | --- | --- | --- |
+| 1 `supreme` | Moving red target, 123 | 165, 169, 170, 171, 178, 180, 198 and 201 | Right half only at 102 and 229. 1,501 and 2,399 differences. |
+| 2 `science` | (308, 379), 123 | Every step from 123 through 146 | Upper glyphs only at 120 and 182. 6,093 and 11,766 differences. |
+| 3 `warrior` | (344, 251), 133 | 137, 143 and 149 | Two green intensity masks at 116. 254 differences. |
+| 4 `nav` | (318, 237), 63 | 60 and 66 | None |
+| 6 `dave` | (261, 301), 163 | 135, 167, 169, 172, 217 and 219 | None |
+| 7 `prez` | (340, 420), 199 | 15, 73, 76, 79, 82, 85, 157, 196, 264 and 265 | None |
+| 8 `alien_f` | (606, 179), 55, then (572, 209), 94 | 52, 54, 59, 62, 65, 68, 93, 94 and 95 | None |
+| 9 `f18` | Same two controls | 52, 54, 60, 63, 65, 74, 90, 92, 94 and 95 | None |
+| 10 `bomber` | (399, 85), 260 | 259, 260, 262, 264, 265, 268 and 270 | None |
+| 11 `area51` | (238, 467), 133 | 130 and 164, after the lights settle | None |
 
-- On Disk 1, track the red marker rather than reusing a screen location. It was at (109, 180) on Windows, (55, 213) in Wine and (130, 117) in the fixed native run. On Disk 10 the original press was triggered by the leading aircraft near (360, 72). On Disk 11 allow the new lights to settle. An early post-click capture gives a different result.
-- Removing control presses and releases while keeping the pointer movements and opening clicks changed the sampled outcome on ten disks. Disk 10 was the exception. Its ship follows movement. The press also selected channel 4 and sound cast 207 and produced a transient redraw between native ticks. The ship samples alone cannot establish a shot, a scored hit or audible playback.
-- Disks 8 and 9 share input and several images. They have different projector hashes and are exercised separately. Across all ten disks, 37 samples match the entire interior. The remaining 11 match a region or the two green masks.
+The older comparisons in `samples` remain independent of the added full-image checks in `interior`. Each new entry includes the Windows capture time in milliseconds. The latter hashes use the same interior crop and RGB byte order as Disk 5. Times identify recorded images. They do not prescribe a frame rate or a unique offset.
+
+- Disk 1’s moving marker appeared at (109, 180) on Windows, (55, 213) in Wine and (130, 117) in the fixed native run. Compare it in local coordinates. Restoring a missing animation changed the light on channel 42. The previous right-side digest from 13,461 ms is preserved at tick 170, where the entire interior agrees. The right half at 229 agrees with 15,728 ms. The left half is at a different phase.
+- Disk 2’s 24 consecutive full matches are **24 distinct images**, from 16,647 to 20,095 ms. The older title comparison at tick 182 uses a region also seen at tick 131. It cannot establish the phase of the lower animation.
+- Disk 3 retains both green intensity masks at 137 even though the complete interior now agrees. Both Disk 11 samples also retain their right-side checks. The clock, exit behavior and other untested scenes remain independent questions.
+- The Windows Disk 10 press was triggered by the leading aircraft near (360, 72). The full image at tick 260 agrees with 53,466 ms. The ship strip also agrees at 53,484 ms, when 685 other pixels have moved. Removing the press still moves the ship with the pointer. The [synchronous redraws](#disk-10-beam) distinguish the hit.
+- Disks 8 and 9 share input and several images. They have different projector hashes and are exercised separately.
 
 ### Disk 7 display and cursor
 
@@ -81,9 +85,23 @@ The Windows control press was at 28,399 ms and release at 28,932 ms. The six ear
 
 ### Disk 10 beam
 
-The original Windows run pressed (399, 85) at 51,051 ms and released at 51,765 ms. Samples at 51,433, 52,199 and 52,649 ms agree on a two-color mask in [308, 328) × [73, 314). It contains 1,655 yellow pixels (255, 204, 0) and 465 cream pixels (255, 255, 204). Both colors were absent at 53,099 ms. The native route advances the four cards at ticks 10, 20, 30 and 40. At score position 206 it moves to the same point and presses just before tick 260. The first of three synchronous redraws has the exact color mask. The other two have neither color. A capture after the step misses the beam.
+The original Windows run pressed (399, 85) at 51,051 ms and released at 51,765 ms. Samples at 51,433, 52,199 and 52,649 ms agree on a two-color mask in [308, 328) × [73, 314). It contains 1,655 yellow pixels (255, 204, 0) and 465 cream pixels (255, 255, 204). Both colors were absent at 53,099 ms.
 
-The earlier renderer drew the yellow pixels and lost all 465 cream pixels. With matte ink, a one-bit image uses the exterior mask for transparency. Zero bits enclosed by the drawing use the sprite's background color. Restoring them also removed differences of 5,405 to 5,816 pixels on the additional fighter samples and reduced the Disk 3 tick 137 difference from 1,935 to 16. Comparing the same native redraw against the three lit samples leaves 122, 249 and 310 other differing pixels in the rectangle. The aircraft behind the beam is moving. See the [handoff](handoff.md) for the remaining checks.
+The native route advances the four cards at ticks 10, 20, 30 and 40. At score position 206 it moves to the same point and presses just before tick 260. The first of six synchronous redraws shows the cream pixels. Redraws 2–4 match all three lit Windows interiors in order, including the moving aircraft. The two cleared redraws match the 53,099 ms interior. A capture after stepping misses the beam.
+
+Two corrections matter here.
+
+1. On one-bit artwork with matte ink, only the exterior is transparent. Enclosed zero bits use the background color. Keeping those pixels fixed the cream part of the beam and the additional fighter samples.
+2. At tick 190 the rectangles of channels 18 and 40 overlap by 75 × 20 pixels with **no opaque overlap**. The rectangle-only test moved a meter from 90 to 91, requested sound 205 and changed the aircraft path before the shot. For two matte sprites the runtime now intersects the actual masks. At the press, 39 opaque pixels overlap. The later hit, its position and sound requests now have separate checks. The reference images establish visuals, not audible output or final scoring.
+
+### Indexed color and resizing
+
+The original Windows player was also tested on procedural color grids. These are separate calibration inputs. Disposable copies used the same verified player prefix, isolated host and desktop. Only the movie data for the test score and bitmaps changed. The catalog files remained untouched. The repository stores grid recipes as C++ tests and expected digests. No player or chart files are required to run them.
+
+- A 256 × 256 grid places each background index on one row and each foreground index on one column. This checks all 65,536 ordered pairs per operation. For the Mac palette, round each RGB component to five bits with `min(31, (c + 4) >> 3)`. Pick the palette entry minimizing the largest component error in that space. The earlier entry wins ties except for five blue-ramp cases recorded in the code. A second chart at blend 23 confirmed those exceptions.
+- For indexed blend, byte 0 copies and byte 255 leaves the background. For intermediate values the background weight is `2 × (floor(blend / 2) + 1)` out of 256. Truncate each mixed component before the palette lookup. The HD surface keeps continuous RGB values. A standalone background-transparent bitmap ignores the stored fade. The animated child on Disk 2 uses the fade after testing the transparent key.
+- In a horizontal reduction the observed eight-bit copy and keyed sprites retain the larger palette index. One-bit labels on Disk 1 retain the smaller bit. The tested arithmetic inks average RGB before compositing. For saturated addition, two separate stripe tests showed that the stretch flag disables the exterior matte on eight-bit bitmaps, even at the source dimensions. The unscaled sprites on Disks 8, 9 and 11 require that matte.
+- Mixed exterior edges with matte ink are still approximate. Vertical reductions, other palette families and untested ink combinations need separate checks. The [stage tests](../tests/stage_test.cpp) and [HD checks](../tests/hd_test.cpp) distinguish original palette output from true-color replacements.
 
 ### Runtime changes to test together
 

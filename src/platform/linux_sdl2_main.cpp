@@ -2,6 +2,9 @@
 #include "launcher/disk_catalog.hpp"
 #include "runtime/director_engine.hpp"
 #include "runtime/stage.hpp"
+#include "player_options.hpp"
+#include "hub_controls.hpp"
+#include "viewport.hpp"
 
 #include <SDL.h>
 
@@ -22,21 +25,8 @@ constexpr int kStageW = 640;
 constexpr int kStageH = 480;
 enum class Action { None, Hub, Restart, Launch };
 
-void fillRect(std::vector<uint32_t>& fb, int x, int y, int w, int h, uint32_t rgb) {
-    uint32_t col = 0xFF000000u | (rgb & 0xFFFFFFu);
-    int x0 = std::max(0, x), y0 = std::max(0, y);
-    int x1 = std::min(kStageW, x + w), y1 = std::min(kStageH, y + h);
-    for (int py = y0; py < y1; ++py) {
-        for (int px = x0; px < x1; ++px) fb[size_t(py) * kStageW + size_t(px)] = col;
-    }
-}
-
-void strokeRect(std::vector<uint32_t>& fb, int x, int y, int w, int h, uint32_t rgb) {
-    fillRect(fb, x, y, w, 1, rgb);
-    fillRect(fb, x, y + h - 1, w, 1, rgb);
-    fillRect(fb, x, y, 1, h, rgb);
-    fillRect(fb, x + w - 1, y, 1, h, rgb);
-}
+using id4::hub::fillRect;
+using id4::hub::strokeRect;
 
 struct HubCard {
     int diskNum;
@@ -127,14 +117,19 @@ void sdlAudioCallback(void* userdata, Uint8* stream, int len) {
 } // namespace
 
 int main(int argc, char** argv) {
-    std::string targetPath = (argc >= 2) ? argv[1] : ".";
+    id4::PlayerOptions options;
+    if (!options.parse(argc, argv)) {
+        std::cerr << id4::playerUsage << "\n";
+        return 1;
+    }
+    const std::string targetPath = options.path.empty() ? "." : options.path;
     std::vector<id4::DiscoveredDisk> discovered = id4::discoverMissionDisks(targetPath);
-    if (discovered.empty() && argc < 2) {
+    if (discovered.empty() && options.path.empty()) {
         // Also check ./POWERDS
         discovered = id4::discoverMissionDisks("POWERDS");
     }
 
-    bool singleFileMode = (argc >= 2 && fs::is_regular_file(targetPath));
+    bool singleFileMode = (!options.path.empty() && fs::is_regular_file(targetPath));
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) {
         std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
@@ -153,7 +148,15 @@ int main(int argc, char** argv) {
     if (ren && SDL_RenderSetLogicalSize(ren, kStageW, kStageH) == 0) {
         tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, kStageW, kStageH);
     }
-    if (!tex) {
+    SDL_Texture* large = nullptr;
+    auto ensureHdTexture = [&]() {
+        if (large) return true;
+        large = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                  kStageW * 2, kStageH * 2);
+        if (large) SDL_SetTextureScaleMode(large, SDL_ScaleModeLinear);
+        return large != nullptr;
+    };
+    if (!tex || (options.hd.textures && !ensureHdTexture())) {
         std::cerr << "SDL video setup failed: " << SDL_GetError() << "\n";
         if (ren) SDL_DestroyRenderer(ren);
         if (win) SDL_DestroyWindow(win);
@@ -161,19 +164,39 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    auto fitHdWindow = [&]() {
+        int w, h;
+        SDL_GetWindowSize(win, &w, &h);
+        SDL_Rect area{};
+        if (w != kStageW || h != kStageH || (SDL_GetWindowFlags(win) & SDL_WINDOW_MAXIMIZED) ||
+            SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(win), &area) != 0) return;
+        auto fit = id4::Viewport::fit(std::min(2 * kStageW, area.w - 32),
+                                     std::min(2 * kStageH, area.h - 72));
+        if (fit.width > kStageW) {
+            SDL_SetWindowSize(win, fit.width, fit.height);
+            SDL_SetWindowPosition(win, area.x + (area.w - fit.width) / 2, area.y + (area.h - fit.height) / 2);
+        }
+    };
+    if (options.hd.textures) fitHdWindow();
+
     id4::MovieData movie;
-    id4::DirectorEngine engine;
+    id4::DirectorEngine engine(nullptr, options.hd.audio);
     AudioContext audioCtx{&engine};
 
-    SDL_AudioSpec want{}, have{};
-    want.freq = id4::AudioMixer::kOutputRate;
-    want.format = AUDIO_S16SYS;
-    want.channels = 2;
-    want.samples = 1024;
-    want.callback = sdlAudioCallback;
-    want.userdata = &audioCtx;
-    SDL_AudioDeviceID audioDev = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
-    if (audioDev != 0) SDL_PauseAudioDevice(audioDev, 0);
+    SDL_AudioDeviceID audioDev = 0;
+    uint64_t silentTick = 0;
+    auto startAudio = [&]() {
+        SDL_AudioSpec want{};
+        want.freq = engine.audio().outputRate();
+        want.format = AUDIO_S16SYS;
+        want.channels = 2;
+        want.samples = 1024;
+        want.callback = sdlAudioCallback;
+        want.userdata = &audioCtx;
+        audioDev = SDL_OpenAudioDevice(nullptr, 0, &want, nullptr, 0);
+        if (audioDev) SDL_PauseAudioDevice(audioDev, 0);
+        else silentTick = SDL_GetTicks64();
+    };
 
     bool inHub = !singleFileMode;
     bool running = true;
@@ -184,10 +207,12 @@ int main(int argc, char** argv) {
     std::string nextPath;
 
     auto presentFb = [&](const std::vector<uint32_t>& fb) {
-        if (fb.size() != size_t(kStageW) * kStageH) return;
-        SDL_UpdateTexture(tex, nullptr, fb.data(), kStageW * int(sizeof(uint32_t)));
+        const int scale = !inHub && options.hd.textures ? 2 : 1;
+        auto* image = scale == 2 ? large : tex;
+        if (fb.size() != size_t(kStageW) * kStageH * scale * scale) return;
+        SDL_UpdateTexture(image, nullptr, fb.data(), scale * kStageW * int(sizeof(uint32_t)));
         SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, nullptr, nullptr);
+        SDL_RenderCopy(ren, image, nullptr, nullptr);
         SDL_RenderPresent(ren);
     };
 
@@ -202,18 +227,32 @@ int main(int argc, char** argv) {
             std::cerr << "Failed to load " << path << ": player requires a 640x480 stage\n";
             return false;
         }
+        if (options.hd.textures && !ensureHdTexture()) {
+            std::cerr << "Cannot create HD texture: " << SDL_GetError() << "\n";
+            return false;
+        }
+        if (!id4::prepareMedia(candidate, options.hd, err)) {
+            std::cerr << "Failed to prepare media: " << err << "\n";
+            return false;
+        }
         // The mixer borrows sample buffers. Detach under its lock before freeing them.
         engine.audio().stop(0);
         movie = std::move(candidate);
+        if (!audioDev) engine.audio().selectOutput(options.hd.audio);
         engine.reset(&movie);
+        if (options.hd.textures) fitHdWindow();
+        if (!audioDev) startAudio();
         inHub = false;
         engine.startMovie();
         std::string title = movie.diskTitle + (engine.isUsingStaticRecomp() ? " [STATIC RECOMP]" : " [BYOA]");
+        if (options.hd.textures) title += " [2x]";
+        if (options.hd.audio) title += " [48 kHz]";
         SDL_SetWindowTitle(win, title.c_str());
         return true;
     };
 
     auto returnToHub = [&]() {
+        if (audioDev) SDL_CloseAudioDevice(std::exchange(audioDev, 0));
         engine.audio().stop(0);
         inHub = true;
         SDL_SetWindowTitle(win, "OpenID4MissionDisks — Hub");
@@ -222,12 +261,19 @@ int main(int argc, char** argv) {
     // Script waits also pump events. Only the outer loop may replace live script data.
     bool needsPresent = true;
     auto pumpEvents = [&](bool presentStage) {
+        if (!inHub && !audioDev) {
+            const auto now = SDL_GetTicks64();
+            engine.audio().advanceHeadless(double(now - silentTick));
+            silentTick = now;
+        }
         SDL_Event ev;
         while (running && pending == Action::None && SDL_PollEvent(&ev)) {
             needsPresent = true;
             if (ev.type == SDL_QUIT) {
                 running = false;
                 engine.callExt("quit", {}, false);
+            } else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                if (engine.mouseDown()) engine.cancelMouse();
             } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
                 if (ev.key.keysym.sym == SDLK_ESCAPE) {
                     if (!inHub && !discovered.empty()) {
@@ -239,6 +285,8 @@ int main(int argc, char** argv) {
                     engine.advanceInputWait();
                 } else if (ev.key.keysym.sym == SDLK_r && !inHub) {
                     pending = Action::Restart;
+                } else if (inHub && (ev.key.keysym.sym == SDLK_t || ev.key.keysym.sym == SDLK_s)) {
+                    id4::hub::toggle(options.hd, ev.key.keysym.sym == SDLK_t ? id4::hub::picture : id4::hub::sound);
                 } else if (ev.key.keysym.sym >= SDLK_F1 && ev.key.keysym.sym <= SDLK_F11) {
                     int dn = int(ev.key.keysym.sym - SDLK_F1) + 1;
                     for (const auto& c : cards) {
@@ -252,7 +300,7 @@ int main(int argc, char** argv) {
             } else if (ev.type == SDL_MOUSEMOTION) {
                 int sx = ev.motion.x, sy = ev.motion.y;
                 if (inHub) {
-                    hoverIdx = -1;
+                    hoverIdx = id4::hub::settingAt(sx, sy);
                     for (size_t i = 0; i < cards.size(); ++i) {
                         const auto& c = cards[i];
                         if (sx >= c.x && sx < c.x + c.w && sy >= c.y && sy < c.y + c.h) {
@@ -261,11 +309,14 @@ int main(int argc, char** argv) {
                         }
                     }
                 } else {
-                    engine.onMouseMove(sx, sy);
+                    if (engine.mouseDown() || (sx >= 0 && sy >= 0 && sx < kStageW && sy < kStageH))
+                        engine.onMouseMove(std::clamp(sx, 0, kStageW - 1), std::clamp(sy, 0, kStageH - 1));
                 }
             } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
                 int sx = ev.button.x, sy = ev.button.y;
+                if (sx < 0 || sy < 0 || sx >= kStageW || sy >= kStageH) continue;
                 if (inHub) {
+                    if (id4::hub::toggle(options.hd, id4::hub::settingAt(sx, sy))) continue;
                     for (const auto& c : cards) {
                         if (c.available && sx >= c.x && sx < c.x + c.w && sy >= c.y && sy < c.y + c.h) {
                             nextPath = c.path;
@@ -278,12 +329,17 @@ int main(int argc, char** argv) {
                     engine.onMouseDown(sx, sy, ev.button.clicks >= 2);
                 }
             } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
-                if (!inHub) engine.onMouseUp(ev.button.x, ev.button.y);
+                if (!inHub && engine.mouseDown())
+                    engine.onMouseUp(std::clamp(ev.button.x, 0, kStageW - 1),
+                                     std::clamp(ev.button.y, 0, kStageH - 1));
             }
         }
-        if (!running || pending != Action::None) return;
+        if (!running || pending != Action::None) {
+            if (engine.mouseDown()) engine.cancelMouse();
+            return;
+        }
         if (presentStage && !inHub) {
-            presentFb(engine.stage().framebuffer());
+            presentFb(engine.stage().display());
         } else if (!inHub) {
             SDL_Delay(1);
         }
@@ -328,6 +384,7 @@ int main(int argc, char** argv) {
 
         if (inHub) {
             renderHub(hubFb, cards, hoverIdx, kStaticBuild);
+            id4::hub::drawSettings(hubFb, options.hd, hoverIdx);
             presentFb(hubFb);
             SDL_Delay(16);
         } else {
@@ -348,7 +405,7 @@ int main(int argc, char** argv) {
                 }
             }
             if (!inHub && needsPresent) {
-                presentFb(engine.stage().framebuffer());
+                presentFb(engine.stage().display());
                 needsPresent = false;
             }
             SDL_Delay(4);
@@ -356,6 +413,7 @@ int main(int argc, char** argv) {
     }
 
     if (audioDev != 0) SDL_CloseAudioDevice(audioDev);
+    if (large) SDL_DestroyTexture(large);
     SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);

@@ -7,8 +7,8 @@ import json
 from pathlib import Path
 import sys
 
-from id4_replay import (ACTIONS, DEFAULT_RUNNER, MAX_STEPS, SEED, Session, check,
-                        compare, read_json, record, save_trace)
+from id4_replay import (ACTIONS, MAX_STEPS, SEED, Session, check,
+                        compare, player_arguments, player_from, read_json, record, save_trace)
 
 STRING = {"type": "string", "minLength": 1}
 COUNT = {"type": "integer", "minimum": 1, "maximum": MAX_STEPS}
@@ -129,12 +129,12 @@ def error(rid, code, message):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runner", type=Path, default=DEFAULT_RUNNER)
+    player_arguments(parser)
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--json-control", action="store_true")
     modes.add_argument("--mcp", action="store_true")
     args = parser.parse_args()
-    control = Control(args.runner)
+    control = Control(player_from(args))
     try:
         for line in sys.stdin.buffer:
             try:

@@ -6,6 +6,9 @@ LOCAL_SRC_FILES := \
     ../src/extract/projector_loader.cpp \
     ../src/runtime/lingo_value.cpp \
     ../src/runtime/audio_mixer.cpp \
+    ../src/runtime/hd_audio.cpp \
+    ../src/runtime/hd_textures.cpp \
+    ../src/runtime/enhancements.cpp \
     ../src/runtime/stage.cpp \
     ../src/runtime/director_engine.cpp \
     ../src/platform/android_player.cpp

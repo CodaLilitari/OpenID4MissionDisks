@@ -56,6 +56,7 @@ struct BitmapData {
     int initialTop = 0;
     int paletteId = 0;     // 0 or -1 -> System Mac
     std::vector<uint8_t> pixels;     // width * height palette indices (for 1-bit: 0=bg, 1=fg)
+    std::vector<uint32_t> hdPixels;  // optional 2x RGB, never used for matte or hit tests
     std::vector<uint8_t> matteMask;  // width * height: 1=opaque, 0=exterior white matte transparent
 };
 
@@ -64,6 +65,7 @@ struct SoundData {
     int channels = 1;
     bool looping = false;
     std::vector<int16_t> samples; // normalized mono 16-bit signed PCM
+    std::vector<int16_t> hdSamples; // optional 48 kHz mono
 };
 
 struct ShapeData {
@@ -180,6 +182,7 @@ struct MovieData {
     std::string sha1Hex;
     std::string md5Tail5k;
 
+    bool hdTextures = false;
     int stageWidth = 640;
     int stageHeight = 480;
     int defaultTempo = 12;

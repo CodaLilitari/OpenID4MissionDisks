@@ -1,4 +1,5 @@
 """Exercise the public protocols through real pipes and a native player."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -6,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from test_d4_loader import ROOT, build_polling_projector, build_scripted_projector
+from test_d4_loader import ROOT, build_polling_projector, build_score_with_trailer, build_scripted_projector
 from id4_replay import DEFAULT_RUNNER, record
 
 
@@ -20,12 +21,35 @@ class ControlTest(unittest.TestCase):
         self.disk.parent.mkdir()
         self.disk.write_bytes(build_scripted_projector())
 
-    def run_lines(self, mode, requests):
+    def run_lines(self, mode, requests, *options):
         payload = "".join((r if isinstance(r, str) else json.dumps(r)) + "\n" for r in requests)
-        result = subprocess.run([sys.executable, "-B", ROOT / "tools/id4_control.py", mode],
+        result = subprocess.run([sys.executable, "-B", ROOT / "tools/id4_control.py", mode, *options],
                                 input=payload, text=True, capture_output=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
         return [json.loads(line) for line in result.stdout.splitlines()]
+
+    def test_hd_capture_through_both_protocols(self):
+        logical = record(DEFAULT_RUNNER, self.disk, 1, [])["states"][1]
+        results = []
+        for mode in ("--json-control", "--mcp"):
+            image = self.root / (mode + ".png")
+            requests = [dict(cmd="load_disk", path=str(self.disk)),
+                        dict(cmd="step_frames", count=1),
+                        dict(cmd="capture_frame", out_png=str(image))]
+            if mode == "--mcp":
+                requests = [dict(jsonrpc="2.0", id=i, method="tools/call",
+                                 params={"name": r["cmd"], "arguments": {k: v for k, v in r.items() if k != "cmd"}})
+                            for i, r in enumerate(requests)]
+            rows = self.run_lines(mode, requests, "--hd")
+            if mode == "--mcp":
+                rows = [row["result"]["structuredContent"] for row in rows]
+            state, capture = rows[1:]
+            self.assertEqual((state["width"], state["height"], state["output_rate"]), (640, 480, 48000))
+            self.assertEqual((capture["width"], capture["height"]), (1280, 960))
+            self.assertEqual(capture["frame_crc32"], logical["frame_crc32"])
+            self.assertEqual(capture["sha256"], hashlib.sha256(image.read_bytes()).hexdigest())
+            results.append(rows)
+        self.assertEqual(*results)
 
     def test_same_dispatch_and_isolated_replay(self):
         trace_path = self.root / "sample.id4trace"
@@ -102,6 +126,19 @@ class ControlTest(unittest.TestCase):
                          {"load_disk", "read_state", "step_frames", "send_input",
                           "capture_frame", "run_replay", "compare_trace"})
         self.assertEqual(rows[4]["result"], {})
+
+    def test_native_score_boundary(self):
+        for size in (36, 0, 19, 29, 35, 38, 39):
+            with self.subTest(size=size):
+                self.disk.write_bytes(build_score_with_trailer(size))
+                result = subprocess.run([DEFAULT_RUNNER, self.disk, "--frames", "1", "--json"],
+                                        text=True, capture_output=True, timeout=10)
+                if size == 36:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["frame"], 2)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("score", result.stderr)
 
     def test_cli_failure_and_json(self):
         def run(*args):

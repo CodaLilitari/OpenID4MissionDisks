@@ -45,13 +45,27 @@ The [catalog](../data/known-files.json) binds each disk number and slug to its f
 | --- | ---: | ---: | ---: | ---: |
 | Idle | 1,320 | 1,300 | 842 | 48 / 927 |
 | 13 recorded wait presses | 1,320 | 1,270 | 948 | 70 / 927 |
-| 61 events, 60 control checkpoints | 2,331 | 2,281 | 1,912 | 131 / 927 |
+| 61 events, 62 control checkpoints | 2,331 | 2,281 | 1,907 | 130 / 927 |
 
-All compiled calls in these sweeps used translated handlers. Neither mode reported a loop-limit hit, unknown instruction or unresolved call. The [original-player observations](windows-reference.md) are a separate test. The 33 recordings from the three sweeps were byte-identical across Linux x86-64, Windows x64 with MSVC and Windows x64 with MinGW-w64.
+All compiled calls in these sweeps used translated handlers. Neither mode reported a loop-limit hit, unknown instruction or unresolved call. The [original-player observations](windows-reference.md) are a separate test. All 33 recordings were byte-identical across Linux x86-64, Windows x64 with MSVC and Windows x64 with MinGW-w64. The same comparison passed with `--hd` across all three builds. Separately, 20 full-size HD captures across the eleven disks matched in the Windows and Linux interpreters and in the Linux AOT player. Loading the full [private replacement pack](hd.md#make-a-private-replacement-pack) reproduced those 20 HD images in both the Windows and Linux AOT players.
 
-The cross-platform control check used 30 recordings. These cover 11 idle runs, five additional runs with recorded wait presses, the four 176-step Disk 5 variants and the ten other control routes. The Disk 5 cockpit recording already belongs to both sets. Each mode on each system compared all 4,779 steps through plain JSON and again through MCP. Each pass had 3,001 handler calls. In a separate live session a failed load and a comparison with a deliberate checksum difference at tick 165 left the held note and live tick intact.
+The cross-platform control check used 30 recordings. These cover 11 idle runs, five additional runs with recorded wait presses, the four 176-step Disk 5 variants and the ten other control routes. The Disk 5 cockpit recording already belongs to both sets. Each mode on each system compared all 4,779 steps through plain JSON and again through MCP. Each pass had 2,996 handler calls. These results held with both enhancements off and again with both on. In a separate live session a failed load and a comparison with a deliberate checksum difference at tick 165 left the held note and live tick intact.
 
 ### Regression hashes
+
+All 20 stored digests matched the previous receipts before the latest [renderer corrections](windows-reference.md#indexed-color-and-resizing). The seed, events and duration stayed unchanged. Of the 2,624 steps, 319 changed `frame_crc32` and 194 changed `different_pixels`. All other fields and thirteen complete recordings stayed identical.
+
+| First changed tick | Baseline recording |
+| ---: | --- |
+| 3 | `science`, `supreme` |
+| 4 | `alien_f`, `f18` |
+| 23 | `bomber-advance` |
+| 79 | `area51-advance` |
+| 98 | `warrior-advance` |
+
+The eleven longer control routes use separate checkpoints. In those routes the first image changes occurred at ticks 3 (Disks 1 and 2), 4 (8 and 9), 43 (10), 84 (11) and 110 (3). Five checked frame CRCs changed. The previous and current values remain in revision history. The corrected [matte collision](windows-reference.md#disk-10-beam) also changes Disk 10’s handler counts and second sound channel at tick 190, then its first channel at tick 265. Both steps have new checkpoints. The five fewer handler calls and one fewer distinct handler reflect removal of an accidental collision. The scripts and recorded input did not shrink.
+
+### Earlier comparisons
 
 Before replacing any [baseline digest](../tests/inputs/headless-v1.json), the `fdfe016` player reproduced all 20 prior digests with the existing seed and inputs. Seven stayed identical. Of the 2,624 steps, 977 changed `frame_crc32` and 964 changed `different_pixels`. No other observation fields changed. This rebaseline covers stage-relative patterns and borders, animated and scaled film loops, bitmap sampling and indexed additive ink. It does not imply that every changed pixel has been independently validated.
 
@@ -81,6 +95,17 @@ make BUILD_DIR="$B" DISKS_DIR="$D" test-reference-static
 ```
 
 For a Windows host, cross-build `win64-stage-tests` alongside `win64` and `win64-headless-static` with the same `DISKS_DIR`. Set `ID4_POWERDS_DIR` to the local input folder. Set `ID4_HEADLESS` and `ID4_STAGE_TEST` to the paths to `id4_headless.exe` and `stage_test.exe`, then run `python -B -m unittest discover -s tests -p "test_*reference.py" -v`. Repeat with `id4_headless_static.exe` and `stage_test_static.exe`. The compiled stage test fails on fallback. Check for skipped tests when the stage binary, Pillow or inputs are absent. No stored screenshots are needed.
+
+## Check HD presentation
+
+Set `--hd`, `--hd-textures`, `--hd-audio` or `--hd-pack PATH` on the command line for `id4_control.py` or `id4_replay.py`. Put the options before the replay subcommand. A sweep forwards the same settings to both players.
+
+```sh
+python3 tools/id4_replay.py --runner "$B/id4_headless" --hd sweep "$D" --static "$B/id4_headless_static" --interactions
+python3 tools/id4_control.py --runner "$B/id4_headless" --hd --json-control
+```
+
+In HD mode, `read_state` adds `display_width`, `display_height` and `output_rate`. The original `width`, `height`, input coordinates and `frame_crc32` still refer to the logical stage. `capture_frame` saves the displayed pixels and reports the actual image dimensions. Compare the PNG hashes to test the [enhanced image](hd.md). A matching version 1 trace says nothing about subpixels or the audio waveform.
 
 ## Read the observations
 

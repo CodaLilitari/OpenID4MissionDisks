@@ -3,7 +3,7 @@
 #include <mutex>
 #include <vector>
 
-#include "../extract/projector_loader.hpp"
+#include "enhancements.hpp"
 
 namespace id4 {
 
@@ -12,6 +12,12 @@ public:
     static constexpr int kOutputRate = 44100;
     static constexpr int kNumChannels = 2; // Director 4 sound channels 1 & 2
 
+    explicit AudioMixer(bool hd = false) : outputRate_(hd ? kHdRate : kOutputRate) {}
+    int outputRate() const { return outputRate_; }
+
+    // Desktop only. Close the device and stop its callback before changing
+    // the format. Reset the engine before playing the next movie.
+    void selectOutput(bool hd) { outputRate_ = hd ? kHdRate : kOutputRate; }
     void reset();
     void play(int channel /*1..2*/, int castId, const SoundData& snd, bool loop = false);
     void stop(int channel /*1..2, or 0 for all*/);
@@ -30,7 +36,7 @@ public:
     // Advance playback state in headless mode (when no real audio device pulls samples)
     void advanceHeadless(double dtMs);
 
-    // Pull interleaved stereo 16-bit PCM frames (44100 Hz)
+    // Pull interleaved stereo 16-bit PCM frames at outputRate()
     void mixStereo(int16_t* outStereo, size_t numFrames);
 
 private:
@@ -46,6 +52,7 @@ private:
         bool stopOnFadeEnd = false;
     };
 
+    int outputRate_;
     mutable std::mutex mtx_;
     Channel ch_[kNumChannels];
     int soundLevel_ = 7; // 0..7

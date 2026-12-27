@@ -113,13 +113,17 @@ def parse_director4_summary(data: bytes) -> dict:
     frames = 0
     for tstr, sz, body in chunks.values():
         if tstr == "VWSC" and len(body) >= 20:
-            header = struct.unpack_from(">I", body, 4)[0]
-            p = header if 16 <= header <= 64 and header < len(body) else 20
-            while p + 2 <= len(body):
+            end, header = struct.unpack_from(">II", body)
+            if not 20 <= end <= len(body):
+                raise ValueError("Invalid score length")
+            p = header if 16 <= header <= 64 else 20
+            while p < end:
+                if end - p < 2:
+                    raise ValueError("Incomplete score frame size")
                 fsz = struct.unpack_from(">H", body, p)[0]
                 if fsz == 0:
                     break
-                if fsz < 2 or p + fsz > len(body):
+                if fsz < 2 or p + fsz > end:
                     raise ValueError("Incomplete score frame")
                 p += fsz
                 frames += 1

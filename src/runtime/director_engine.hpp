@@ -25,7 +25,7 @@ void registerStaticRecompiledScripts(DirectorEngine& engine,
 
 class DirectorEngine {
 public:
-    explicit DirectorEngine(const MovieData* movie = nullptr);
+    explicit DirectorEngine(const MovieData* movie = nullptr, bool hdAudio = false);
 
     void reset(const MovieData* movie);
     void setHeadless(bool headless) { headless_ = headless; }

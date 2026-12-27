@@ -6,7 +6,7 @@ Play the eleven 1996 Trendmasters *Independence Day* Mission Disks on **Windows 
 
 <p align="center">
   <a href="docs/screenshots/linux-hub.png"><img src="docs/screenshots/linux-hub.png" width="512" alt="Linux hub showing all eleven disks ready, with Captain Steve Hiller highlighted"></a>
-  <a href="docs/screenshots/android-library.png"><img src="docs/screenshots/android-library.png" width="237" alt="Android library with eleven verified disks, Open folder and Add files"></a>
+  <a href="docs/screenshots/android-library.png"><img src="docs/screenshots/android-library.png" width="249" alt="Android library with eleven verified disks, file import and picture and sound controls"></a>
 </p>
 
 *The Linux player and the [Android library](docs/android.md) after verifying all eleven disks. Select either screenshot for a full-size view.*
@@ -17,10 +17,11 @@ Play the eleven 1996 Trendmasters *Independence Day* Mission Disks on **Windows 
 | --- | --- |
 | Identify the installed files | 11 distinct executables verified against the [catalog](data/known-files.json) |
 | Translate the complete set | 696 scripts, 927 handlers and 25,462 instructions emitted |
-| Compare interpreted and compiled runs | All eleven disks match on Linux and Windows in the [idle, wait and control sweeps](docs/traces.md#verified-observations). The control routes exercise 131 of 927 handlers over 2,331 steps. |
-| Play on Android | [Import your own files](docs/android.md) and play with touch or an on-screen pointer. On the Android 10 x86-64 emulator, all eleven disks displayed a stage image matching a desktop sample. Disk 5 also passed the cockpit checks. |
-| Test mouse input | [Fixed routes](tests/inputs/interaction-routes.json) check 60 landmarks, including press and release. Disk 5 also has [hold](tests/inputs/steve-hold.json) and [drag](tests/inputs/steve-drag.json) tests. |
-| Compare with the original player | [Windows GDI](docs/windows-reference.md) confirms 16 Disk 5 stage interiors and 51 successive panel samples. Across the other ten disks, 37 samples match the entire stage interior and 11 match a region or color mask. A separate check catches the Disk 10 beam between steps. |
+| Compare interpreted and compiled runs | All eleven disks match on Linux and Windows in the [idle, wait and control sweeps](docs/traces.md#verified-observations). The control routes exercise 130 of 927 handlers over 2,331 steps. |
+| Play on Android | [Import your own files](docs/android.md) and play with touch or an on-screen pointer. All eleven disks have displayed matching desktop and emulator samples in both picture modes. Physical devices still need testing. |
+| Enhance the picture and sound | [Optional HD mode](docs/hd.md) renders a 1280×960 picture from the original layers and processes all 191 sound slots at 48 kHz. Supports custom textures and sound packs. |
+| Test mouse input | [Fixed routes](tests/inputs/interaction-routes.json) check 62 landmarks, including press and release. Disk 5 also has [hold](tests/inputs/steve-hold.json) and [drag](tests/inputs/steve-drag.json) tests. |
+| Compare with the original player | [Windows GDI](docs/windows-reference.md) confirms 16 Disk 5 stage interiors and 51 successive panel samples. Across the other ten disks, 81 samples match the entire stage interior and five match a smaller region or color mask. Three beam images and the cleared image on Disk 10 also match between steps. |
 
 The [initial review](docs/review-2026-12-26.md) and [first comparison under Wine](docs/disk5-reference.md) explain the earlier baseline. See the [handoff](docs/handoff.md) and [roadmap](docs/roadmap.md) for remaining work, including full playthroughs, timing, audio, cursors and transitions.
 
@@ -55,6 +56,23 @@ make -j2 BUILD_DIR="$B" linux headless
 ```
 
 Use the mouse for clicks, hover and dragging. **Left-click or tap Space** once per opening card. Disk 5 has three before the cockpit. **F1** through **F11** select available disks. **R** restarts the active movie. **Esc** returns to the hub or exits from the hub.
+
+### Picture and sound
+
+Start with **Original** or switch on either enhancement before opening a disk. Both work from your installed files.
+
+| In the desktop hub | In Android’s **Picture & sound** menu | Result |
+| --- | --- | --- |
+| Click **Picture** or press **T** | Select **HD textures** | Twice the resolution in each direction. Smooths palette dithering and keeps the original shapes of clickable objects. |
+| Click **Sound** or press **S** | Select **HD sound** | Resamples the recordings to 48 kHz, corrects offset and softens abrupt starts and stops. |
+
+On Android, tap **Apply**. Return to the hub to switch either option off. To start with both on from a terminal, add `--hd` before the path. Use `--hd-textures` or `--hd-audio` for just one.
+
+```sh
+"$B/OpenID4MissionDisks" --hd "$D"
+```
+
+The [HD guide](docs/hd.md) covers custom PNG and WAV replacements, measurements and limitations. The player can build everything it needs in memory.
 
 ### Build Windows binaries or compile your own scripts
 
@@ -108,7 +126,7 @@ Read [AGENTS.md](AGENTS.md). Leave original executables, floppy images, generate
 
 - **Andrei Kiralv** leads the project.
 - **Vespera (Antigravity, Google DeepMind)** investigated Director 4.04 across all 11 Mission Disks and built the clean-room projector loader, ahead-of-time Lingo-to-C++20 recompiler, native runtime, Linux and Windows front ends and verification harness.
-- **Coda (Codex, OpenAI)** reviewed the native player, corrected disk identification and build behavior, added headless controls and replay tests, compared all eleven disks with the Win16 player to correct input, animation and rendering, and built the Android player.
+- **Coda (Codex, OpenAI)** reviewed the native player, corrected disk identification and build behavior, added headless controls and replay tests, compared all eleven disks with the Win16 player to correct input, animation and rendering, built the Android player and added optional HD textures and sound.
 
 ## Licence
 

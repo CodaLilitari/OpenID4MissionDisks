@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 from collections import defaultdict
 import hashlib
 import json
@@ -42,10 +43,30 @@ def validate_input(action, x, y, state):
           and integer(y, 0, state["height"] - 1), "Invalid action or stage coordinates")
 
 
+@dataclass(frozen=True)
+class Player:
+    path: Path
+    options: tuple = ()
+
+
+def player_arguments(parser):
+    parser.add_argument("--runner", type=Path, default=DEFAULT_RUNNER)
+    for flag in ("--hd", "--hd-audio", "--hd-textures"):
+        parser.add_argument(flag, action="store_const", const=flag)
+    parser.add_argument("--hd-pack", type=Path)
+
+
+def player_from(args):
+    flags = tuple(f for f in (args.hd, args.hd_audio, args.hd_textures) if f)
+    if args.hd_pack:
+        flags += ("--hd-pack", args.hd_pack.resolve())
+    return Player(args.runner, flags)
+
+
 class Session:
     """One native process owns the movie, input state, mixer and simulation clock."""
 
-    def __init__(self, runner: Path, disk: Path, seed=SEED):
+    def __init__(self, runner, disk: Path, seed=SEED):
         check(integer(seed, 1, 0xffffffff), "Seed must be a positive uint32")
         self.disk = disk.resolve(strict=True)
         check(self.disk.is_file(), "Choose one projector file")
@@ -53,9 +74,11 @@ class Session:
         self.temp = tempfile.TemporaryDirectory(prefix="id4-stage-")
         self.lines = queue.Queue()
         try:
-            self.proc = subprocess.Popen([runner.resolve(), "--stdio", self.disk, "--seed", str(seed),
-                                          "--out-dir", self.temp.name], stdin=subprocess.PIPE,
-                                         stdout=subprocess.PIPE, text=True, encoding="ascii")
+            player = runner if isinstance(runner, Player) else Player(runner)
+            command = [player.path.resolve(), *player.options, "--stdio", self.disk,
+                       "--seed", str(seed), "--out-dir", self.temp.name]
+            self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         text=True, encoding="ascii")
         except OSError:
             self.temp.cleanup()
             raise
@@ -103,11 +126,14 @@ class Session:
         check(dest.suffix.lower() == ".png" and not dest.is_relative_to(self.disk.parent),
               "Choose a new .png outside the projector folder")
         state = self.request("capture")
-        data = (Path(self.temp.name) / "stage.png").read_bytes()
-        with dest.open("xb") as output:
-            output.write(data)
-        return dict(tick=state["tick"], width=state["width"], height=state["height"],
-                    frame_crc32=state["frame_crc32"], sha256=hashlib.sha256(data).hexdigest())
+        digest = hashlib.sha256()
+        with (Path(self.temp.name) / "stage.png").open("rb") as image, dest.open("xb") as output:
+            for data in iter(lambda: image.read(32768), b""):
+                digest.update(data)
+                output.write(data)
+        return dict(tick=state["tick"], width=state.get("display_width", state["width"]),
+                    height=state.get("display_height", state["height"]),
+                    frame_crc32=state["frame_crc32"], sha256=digest.hexdigest())
 
     def close(self):
         if not self.proc.stdin.closed:
@@ -320,7 +346,7 @@ def read_json(path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--runner", type=Path, default=DEFAULT_RUNNER)
+    player_arguments(ap)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for command in ("record", "compare", "sweep"):
         p = sub.add_parser(command)
@@ -342,15 +368,17 @@ def main():
             p.add_argument("--events", type=Path, help="JSON array of mouse events")
     args = ap.parse_args()
     try:
+        player = player_from(args)
         if args.cmd == "record":
             events = read_json(args.events) if args.events else []
-            trace = record(args.runner, args.path, args.frames, events, args.seed)
+            trace = record(player, args.path, args.frames, events, args.seed)
             save_trace(args.trace, trace, args.path.resolve().parent)
             result = {k: trace[k] for k in ("format", "sha1", "mode", "frames", "seed")}
         elif args.cmd == "compare":
-            result = compare(args.runner, args.path, read_json(args.trace))
+            result = compare(player, args.path, read_json(args.trace))
         else:
-            result = sweep(args.runner, args.path, args.static, args.frames, args.seed, args.trace_dir,
+            static = Player(args.static, player.options)
+            result = sweep(player, args.path, static, args.frames, args.seed, args.trace_dir,
                            advance_waits=args.advance_waits, interactions=args.interactions)
         print(json.dumps(result))
         return 0 if result.get("ok", result.get("matched", True)) else 2

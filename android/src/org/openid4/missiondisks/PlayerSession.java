@@ -19,13 +19,22 @@ final class PlayerSession implements Runnable {
     }
 
     private final Listener listener;
-    private final String file;
+    private final String file, pack;
+    private final boolean hdAudio;
+    final int scale;
     private final int disk;
     private final ArrayDeque<Integer> queue = new ArrayDeque<>();
     private volatile boolean stopped;
     private boolean paused, muted, sentPause, sentMute;
 
     PlayerSession(String file, int disk, Listener listener) {
+        this(file, disk, listener, false, false, null);
+    }
+
+    PlayerSession(String file, int disk, Listener listener, boolean textures, boolean audio, String pack) {
+        scale = textures ? 2 : 1;
+        hdAudio = audio;
+        this.pack = pack;
         this.file = file;
         this.disk = disk;
         this.listener = listener;
@@ -103,14 +112,15 @@ final class PlayerSession implements Runnable {
     }
 
     // No native pointer crosses threads or survives run().
-    private native String play(String file, int disk);
+    static native boolean checkPack(String path);
+    private native String play(String file, int disk, boolean textures, boolean audio, String pack);
 
     @Override public void run() {
         if (stopped) return;
         String problem;
         try {
             System.loadLibrary("mission");
-            problem = play(file, disk);
+            problem = play(file, disk, scale == 2, hdAudio, pack);
         } catch (LinkageError | RuntimeException e) {
             problem = "Could not start the native player on this device.";
         }

@@ -8,10 +8,14 @@
 #include "launcher/disk_catalog.hpp"
 #include "runtime/director_engine.hpp"
 #include "runtime/stage.hpp"
+#include "player_options.hpp"
+#include "hub_controls.hpp"
+#include "viewport.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <thread>
@@ -27,6 +31,8 @@ constexpr int kStageH = 480;
 enum class Action { None, Hub, Restart, Launch, Browse };
 
 struct WinApp {
+    explicit WinApp(const id4::Enhancements& options) : hd(options), engine(nullptr, hd.audio) {}
+    id4::Enhancements hd;
     HWND hwnd = nullptr;
     id4::MovieData movie;
     id4::DirectorEngine engine;
@@ -45,25 +51,13 @@ struct WinApp {
     int16_t audioBufs[kBufCount][kBufFrames * 2]{};
     std::atomic<bool> audioRunning{false};
     std::thread audioThread;
+    DWORD silentTick = 0;
 };
 
 static WinApp* gApp = nullptr;
 
-void fillRect(std::vector<uint32_t>& fb, int x, int y, int w, int h, uint32_t rgb) {
-    uint32_t col = 0xFF000000u | (rgb & 0xFFFFFFu);
-    int x0 = std::max(0, x), y0 = std::max(0, y);
-    int x1 = std::min(kStageW, x + w), y1 = std::min(kStageH, y + h);
-    for (int py = y0; py < y1; ++py) {
-        for (int px = x0; px < x1; ++px) fb[size_t(py) * kStageW + size_t(px)] = col;
-    }
-}
-
-void strokeRect(std::vector<uint32_t>& fb, int x, int y, int w, int h, uint32_t rgb) {
-    fillRect(fb, x, y, w, 1, rgb);
-    fillRect(fb, x, y + h - 1, w, 1, rgb);
-    fillRect(fb, x, y, 1, h, rgb);
-    fillRect(fb, x + w - 1, y, 1, h, rgb);
-}
+using id4::hub::fillRect;
+using id4::hub::strokeRect;
 
 void renderHub(WinApp& app) {
     app.hubFb.assign(size_t(kStageW) * kStageH, 0xFF060B14u);
@@ -100,6 +94,7 @@ void renderHub(WinApp& app) {
                             !avail ? "DROP IN FOLDER OR PRESS O" : verified ? "READY" : "UNVERIFIED",
                             !avail ? 0x8F4B4B : verified ? 0x39FF8A : 0xFFBF56, 1);
     }
+    id4::hub::drawSettings(app.hubFb, app.hd, app.hoverIdx);
     id4::drawBitmapText(app.hubFb, kStageW, kStageH, 20, 456,
                         "In-game: ESC = Hub | R = Restart | O = Open .EXE", 0x7C9BB3, 1);
 }
@@ -109,19 +104,61 @@ void presentWindow(WinApp& app) {
     if (!hdc) return;
     RECT rc{};
     GetClientRect(app.hwnd, &rc);
-    BITMAPINFO bmi{};
-    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = kStageW;
-    bmi.bmiHeader.biHeight = -kStageH; // top-down DIB
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB;
-    const auto& fb = app.inHub ? app.hubFb : app.engine.stage().framebuffer();
-    if (fb.size() == size_t(kStageW) * kStageH) {
-        StretchDIBits(hdc, 0, 0, rc.right - rc.left, rc.bottom - rc.top,
-                      0, 0, kStageW, kStageH, fb.data(), &bmi, DIB_RGB_COLORS, SRCCOPY);
+    const auto view = id4::Viewport::fit(rc.right, rc.bottom);
+    const auto& stage = app.engine.stage();
+    const int w = app.inHub ? kStageW : stage.displayWidth();
+    const int h = app.inHub ? kStageH : stage.displayHeight();
+    const auto& fb = app.inHub ? app.hubFb : stage.display();
+    if (view.width > 0 && view.height > 0 && fb.size() == size_t(w) * h) {
+        // Paint only the margins so resizing cannot flash black over the game.
+        if (view.width < rc.right) {
+            PatBlt(hdc, 0, 0, view.left, rc.bottom, BLACKNESS);
+            const int right = view.left + view.width;
+            PatBlt(hdc, right, 0, rc.right - right, rc.bottom, BLACKNESS);
+        }
+        if (view.height < rc.bottom) {
+            PatBlt(hdc, 0, 0, rc.right, view.top, BLACKNESS);
+            const int bottom = view.top + view.height;
+            PatBlt(hdc, 0, bottom, rc.right, rc.bottom - bottom, BLACKNESS);
+        }
+        BITMAPINFO bmi{};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = w;
+        bmi.bmiHeader.biHeight = -h;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        if (w > kStageW && (view.width % w || view.height % h)) {
+            SetStretchBltMode(hdc, HALFTONE);
+            SetBrushOrgEx(hdc, 0, 0, nullptr);
+        }
+        StretchDIBits(hdc, view.left, view.top, view.width, view.height,
+                      0, 0, w, h, fb.data(), &bmi, DIB_RGB_COLORS, SRCCOPY);
     }
     ReleaseDC(app.hwnd, hdc);
+}
+
+void startWaveOut(WinApp& app);
+void stopWaveOut(WinApp& app);
+
+// Expand a default-size window on the first HD launch. Respect manual
+// resizing and the work area of the monitor containing the window.
+void fitHdWindow(HWND window) {
+    RECT client{};
+    if (!GetClientRect(window, &client) || client.right != kStageW || client.bottom != kStageH ||
+        IsZoomed(window)) return;
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (!GetMonitorInfoA(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+    const auto& area = monitor.rcWork;
+    auto fit = id4::Viewport::fit(std::min<int>(2 * kStageW, area.right - area.left - 32),
+                                  std::min<int>(2 * kStageH, area.bottom - area.top - 72));
+    if (fit.width <= kStageW) return;
+    RECT size{0, 0, fit.width, fit.height};
+    AdjustWindowRect(&size, WS_OVERLAPPEDWINDOW, FALSE);
+    const int w = size.right - size.left, h = size.bottom - size.top;
+    SetWindowPos(window, nullptr, (area.left + area.right - w) / 2, (area.top + area.bottom - h) / 2,
+                 w, h, SWP_NOACTIVATE | SWP_NOZORDER);
 }
 
 bool launchDisk(WinApp& app, const std::string& path) {
@@ -135,14 +172,23 @@ bool launchDisk(WinApp& app, const std::string& path) {
         MessageBoxA(app.hwnd, "Player requires a 640x480 stage.", "OpenID4MissionDisks", MB_ICONERROR);
         return false;
     }
+    if (!id4::prepareMedia(candidate, app.hd, err)) {
+        MessageBoxA(app.hwnd, err.c_str(), "OpenID4MissionDisks", MB_ICONERROR);
+        return false;
+    }
     // The mixer borrows sample buffers. Detach under its lock before freeing them.
     app.engine.audio().stop(0);
     app.movie = std::move(candidate);
+    if (!app.hWave) app.engine.audio().selectOutput(app.hd.audio);
     app.engine.reset(&app.movie);
+    if (app.hd.textures) fitHdWindow(app.hwnd);
+    if (!app.hWave) startWaveOut(app);
     app.inHub = false;
     app.engine.startMovie();
     std::string title = app.movie.diskTitle +
                         (app.engine.isUsingStaticRecomp() ? " [STATIC RECOMP]" : " [BYOA]");
+    if (app.hd.textures) title += " [2x]";
+    if (app.hd.audio) title += " [48 kHz]";
     SetWindowTextA(app.hwnd, title.c_str());
     return true;
 }
@@ -165,6 +211,7 @@ void browseOpenExe(WinApp& app) {
 }
 
 void returnToHub(WinApp& app) {
+    stopWaveOut(app);
     app.engine.audio().stop(0);
     app.inHub = true;
     SetWindowTextA(app.hwnd, "OpenID4MissionDisks — Hub");
@@ -180,13 +227,10 @@ void queueDisk(WinApp& app, int diskNumber) {
     }
 }
 
-void mapClientToStage(HWND hwnd, int cx, int cy, int& sx, int& sy) {
+bool mapClientToStage(HWND hwnd, LPARAM lp, int& sx, int& sy) {
     RECT rc{};
     GetClientRect(hwnd, &rc);
-    int cw = std::max<int>(1, rc.right - rc.left);
-    int ch = std::max<int>(1, rc.bottom - rc.top);
-    sx = std::clamp((cx * kStageW) / cw, 0, kStageW - 1);
-    sy = std::clamp((cy * kStageH) / ch, 0, kStageH - 1);
+    return id4::Viewport::fit(rc.right, rc.bottom).map(int16_t(LOWORD(lp)), int16_t(HIWORD(lp)), sx, sy);
 }
 
 LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -211,6 +255,8 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 app.engine.advanceInputWait();
             } else if (wp == 'R' && !app.inHub) {
                 app.pending = Action::Restart;
+            } else if (app.inHub && (wp == 'T' || wp == 'S')) {
+                id4::hub::toggle(app.hd, wp == 'T' ? id4::hub::picture : id4::hub::sound);
             } else if (wp == 'O') {
                 app.pending = Action::Browse;
             } else if (wp >= VK_F1 && wp <= VK_F11) {
@@ -219,9 +265,9 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_MOUSEMOVE: {
             int sx, sy;
-            mapClientToStage(hwnd, static_cast<int16_t>(LOWORD(lp)), static_cast<int16_t>(HIWORD(lp)), sx, sy);
+            if (!mapClientToStage(hwnd, lp, sx, sy) && !app.engine.mouseDown() && !app.inHub) return 0;
             if (app.inHub) {
-                app.hoverIdx = -1;
+                app.hoverIdx = id4::hub::settingAt(sx, sy);
                 for (int i = 0; i < 11; ++i) {
                     int x = 20 + (i % 2) * 305, y = 78 + (i / 2) * 62;
                     if (sx >= x && sx < x + 295 && sy >= y && sy < y + 54) { app.hoverIdx = i; break; }
@@ -234,8 +280,9 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK: {
             int sx, sy;
-            mapClientToStage(hwnd, static_cast<int16_t>(LOWORD(lp)), static_cast<int16_t>(HIWORD(lp)), sx, sy);
+            if (!mapClientToStage(hwnd, lp, sx, sy)) return 0;
             if (app.inHub) {
+                if (id4::hub::toggle(app.hd, id4::hub::settingAt(sx, sy))) return 0;
                 for (int i = 0; i < 11; ++i) {
                     int x = 20 + (i % 2) * 305, y = 78 + (i / 2) * 62;
                     if (sx >= x && sx < x + 295 && sy >= y && sy < y + 54) {
@@ -244,6 +291,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
             } else {
+                SetCapture(hwnd);
                 app.engine.setOptionDown((GetKeyState(VK_MENU) & 0x8000) != 0);
                 app.engine.onMouseDown(sx, sy, msg == WM_LBUTTONDBLCLK);
             }
@@ -251,10 +299,19 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_LBUTTONUP: {
             int sx, sy;
-            mapClientToStage(hwnd, static_cast<int16_t>(LOWORD(lp)), static_cast<int16_t>(HIWORD(lp)), sx, sy);
-            if (!app.inHub) app.engine.onMouseUp(sx, sy);
+            mapClientToStage(hwnd, lp, sx, sy);
+            if (!app.inHub && app.engine.mouseDown()) app.engine.onMouseUp(sx, sy);
+            if (!app.engine.mouseDown() && GetCapture() == hwnd) ReleaseCapture();
             return 0;
         }
+        case WM_CANCELMODE:
+        case WM_KILLFOCUS:
+        case WM_CAPTURECHANGED:
+            // An interrupted drag must not leave a script waiting for a
+            // release or manufacture a click on the last aimed-at control.
+            if (app.engine.mouseDown()) app.engine.cancelMouse();
+            if (msg != WM_CAPTURECHANGED && GetCapture() == hwnd) ReleaseCapture();
+            return DefWindowProcA(hwnd, msg, wp, lp);
         case WM_PAINT: {
             PAINTSTRUCT ps{};
             BeginPaint(hwnd, &ps);
@@ -269,6 +326,12 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 // Script waits also pump messages. Only the outer loop may replace live script data.
 void pumpMessages(WinApp& app) {
+    // Script waits can pump this loop before another frame is due.
+    if (!app.inHub && !app.hWave) {
+        const auto now = GetTickCount();
+        app.engine.audio().advanceHeadless(now - app.silentTick);
+        app.silentTick = now;
+    }
     MSG msg{};
     while (app.running && app.pending == Action::None && PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) {
         if (msg.message == WM_QUIT) {
@@ -279,21 +342,27 @@ void pumpMessages(WinApp& app) {
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     }
+    if (!app.running || app.pending != Action::None) {
+        if (app.engine.mouseDown()) app.engine.cancelMouse();
+        if (GetCapture() == app.hwnd) ReleaseCapture();
+    }
 }
 
 void startWaveOut(WinApp& app) {
     WAVEFORMATEX wf{};
     wf.wFormatTag = WAVE_FORMAT_PCM;
     wf.nChannels = 2;
-    wf.nSamplesPerSec = id4::AudioMixer::kOutputRate;
+    wf.nSamplesPerSec = app.engine.audio().outputRate();
     wf.wBitsPerSample = 16;
     wf.nBlockAlign = 4;
     wf.nAvgBytesPerSec = wf.nSamplesPerSec * wf.nBlockAlign;
     if (waveOutOpen(&app.hWave, WAVE_MAPPER, &wf, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
         app.hWave = nullptr;
+        app.silentTick = GetTickCount();
         return;
     }
     for (int i = 0; i < WinApp::kBufCount; ++i) {
+        app.hdrs[i] = {};
         app.hdrs[i].lpData = reinterpret_cast<LPSTR>(app.audioBufs[i]);
         app.hdrs[i].dwBufferLength = sizeof(app.audioBufs[i]);
         waveOutPrepareHeader(app.hWave, &app.hdrs[i], sizeof(WAVEHDR));
@@ -331,8 +400,14 @@ void stopWaveOut(WinApp& app) {
 
 } // namespace
 
-int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR cmdLine, int showCmd) {
-    WinApp app;
+int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int showCmd) {
+    id4::PlayerOptions options;
+    if (!options.parse(__argc, __argv)) {
+        MessageBoxA(nullptr, id4::playerUsage, "OpenID4MissionDisks", MB_ICONERROR);
+        return 1;
+    }
+    WinApp app(options.hd);
+    SetProcessDPIAware();
     gApp = &app;
 
     WNDCLASSA wc{};
@@ -348,8 +423,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR cmdLine, int showCmd) {
     app.hwnd = CreateWindowA(wc.lpszClassName, "OpenID4MissionDisks", WS_OVERLAPPEDWINDOW,
                              CW_USEDEFAULT, CW_USEDEFAULT, wr.right - wr.left, wr.bottom - wr.top,
                              nullptr, nullptr, hInst, nullptr);
+    if (app.hd.textures) fitHdWindow(app.hwnd);
     ShowWindow(app.hwnd, showCmd);
-    startWaveOut(app);
 
     app.engine.setPumpCallback([&app](bool presentStage) {
         pumpMessages(app);
@@ -362,10 +437,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR cmdLine, int showCmd) {
         }
     });
 
-    std::string arg = cmdLine ? cmdLine : "";
-    while (!arg.empty() && (arg.front() == ' ' || arg.front() == '"')) arg.erase(arg.begin());
-    while (!arg.empty() && (arg.back() == ' ' || arg.back() == '"')) arg.pop_back();
-
+    const auto& arg = options.path;
     if (!arg.empty() && fs::is_regular_file(arg)) {
         app.discovered = id4::discoverMissionDisks(fs::path(arg).parent_path().string());
         launchDisk(app, arg);

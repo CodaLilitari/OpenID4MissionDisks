@@ -19,7 +19,8 @@ def test(out, sources):
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         work = Path(tmp)
         run("javac", "--release", "8", "-h", work, "-d", work,
-            java / "DiskFiles.java", java / "Viewport.java", java / "PlayerSession.java", java / "Pointer.java",
+            java / "DiskFiles.java", java / "HdPack.java", java / "Viewport.java",
+            java / "PlayerSession.java", java / "Pointer.java",
             ROOT / "tests/android/PlayerTest.java")
         run(os.environ.get("CXX", "g++"), "-std=c++20", "-O2", "-Wall", "-Wextra",
             "-fPIC", "-shared", "-pthread", "-Isrc", f"-I{include}", f"-I{include / 'linux'}",
@@ -45,10 +46,11 @@ def test(out, sources):
             print("Linux JVM, interpreter, disk", entry["disk"], entry["sha256"], flush=True)
             run(*jvm, path, str(entry["disk"]), *win["cards_rgb_sha256"], ",".join(win["cockpit_rgb_sha256"]),
                 note["held_rgb_sha256"], ",".join(win["open_rgb_sha256"]), timeout=90)
+            run(*jvm, path, str(entry["disk"]), "--hd", timeout=90)
             tested += 1
         if not tested:
             raise SystemExit("No catalog files in ID4_POWERDS_DIR")
-        print(f"JNI reference checks passed on {tested} disk(s).")
+        print(f"JNI original and HD checks passed on {tested} disk(s).")
 
 
 if __name__ == "__main__":
