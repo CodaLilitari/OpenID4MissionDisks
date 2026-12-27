@@ -13,6 +13,13 @@
 *.zip
 *.wav
 *.png
+# These two player UI screenshots contain no original movie graphics.
+!docs/screenshots/linux-hub.png
+!docs/screenshots/android-library.png
+*.apk
+*.jks
+*.keystore
+*.idsig
 *.id4trace
 recomp_scripts.cpp
 *.raw

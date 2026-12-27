@@ -47,6 +47,7 @@ public:
     void onMouseMove(int x, int y);
     void onMouseDown(int x, int y, bool doubleClick = false);
     void onMouseUp(int x, int y);
+    void cancelMouse();
     void advanceInputWait();
     void setOptionDown(bool down) { optionDown_ = down; }
 

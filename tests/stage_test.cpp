@@ -149,6 +149,48 @@ void checkMatte(MovieData& movie) {
     check(pixel(2, 2) == 0xff000000, "background-transparent ink omits zero bits");
 }
 
+// The Disk 5 switch and panel use saturated addition on indexed colors.
+// Check every ordered pair, including the narrow red and grey ramps. An
+// off-by-one in any channel can leave a color outside the system palette.
+void checkIndexedAddition() {
+    MovieData movie;
+    movie.stageWidth = movie.stageHeight = 256;
+    movie.defaultPalette = -1;
+    // Each column selects one background index, each row one foreground.
+    Stage stage;
+    stage.reset(&movie);
+    for (int layer = 1; layer <= 2; ++layer) {
+        auto& member = movie.cast[layer];
+        member.type = CastType::Bitmap;
+        auto& bitmap = member.bitmap;
+        bitmap.width = bitmap.height = 256;
+        bitmap.pixels.reserve(256 * 256);
+        for (int y = 0; y < 256; ++y) {
+            for (int x = 0; x < 256; ++x) {
+                bitmap.pixels.push_back(uint8_t(layer == 1 ? x : y));
+            }
+        }
+        auto& sprite = stage.sprite(layer);
+        sprite.castId = layer;
+        sprite.ink = layer == 1 ? 0 : 33;
+    }
+    stage.render({});
+    const auto& colors = getDirector4Palette(-1);
+    check(colors.size() == 256, "system palette size");
+    const auto& pixels = stage.framebuffer();
+    for (int y = 0; y < 256; ++y) {
+        for (int x = 0; x < 256; ++x) {
+            auto pixel = pixels[y * 256 + x];
+            check(pixel == pixels[x * 256 + y], "indexed addition depends on operand order");
+            check(std::find(colors.begin(), colors.end(), pixel & 0xffffffu) != colors.end(),
+                  "indexed addition left the palette");
+        }
+    }
+    // Bright red and amber over dark red, as in the open panel.
+    check(pixels[35 * 256 + 218] == 0xffff0000 && pixels[16 * 256 + 218] == 0xffff9933,
+          "saturated panel colors");
+}
+
 void checkInks(MovieData& movie) {
     Stage stage;
     stage.reset(&movie);
@@ -266,6 +308,28 @@ void checkRedraws(MovieData& movie) {
         full.render(fields);
         check(cached.framebuffer() == full.framebuffer(), "reused layers diverged from a full redraw");
     }
+}
+
+void checkCancelledDrag() {
+    MovieData movie;
+    movie.stageWidth = 16;
+    movie.stageHeight = 12;
+    movie.cast[1].type = CastType::Shape;
+    movie.scoreFrames.resize(1);
+    auto& button = movie.scoreFrames[0].channels[0];
+    button = rectangle(3, 3, 6, 6, 0);
+    button.moveable = true;
+    DirectorEngine engine(&movie);
+    engine.setHeadless(true);
+    engine.startMovie();
+    engine.onMouseDown(4, 4, true);
+    engine.onMouseMove(5, 6);
+    check(engine.mouseDown() && engine.clickOn() == 1 && engine.stage().sprite(1).locH == 4,
+          "press acquires a moveable sprite");
+    engine.cancelMouse();
+    engine.onMouseMove(9, 7);
+    check(!engine.mouseDown() && !engine.clickOn() && engine.stage().sprite(1).locH == 4,
+          "cancel releases the pointer and stops dragging");
 }
 
 // Input is always a verified local copy. Compare the *inside* of the
@@ -394,9 +458,11 @@ int main(int argc, char** argv) {
     checkLights(movie);
     checkScaling(movie);
     checkMatte(movie);
+    checkIndexedAddition();
     checkInks(movie);
     checkShapeEdges();
     checkRedraws(movie);
+    checkCancelledDrag();
     if (argc == 2) checkReference(argv[1]);
     else check(argc == 1, "usage: stage_test [Disk 5 or 10 projector]");
 }

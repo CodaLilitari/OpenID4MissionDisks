@@ -42,6 +42,8 @@ The two lit states differ at exactly 105 pixels inside [585, 595) × [416, 430).
 
 The native player now reuses unchanged lower layers within repeated script updates. It still presents every update. Ordinary rendering, trails, resetting the stage and changes to the background, palette or field text prevent stale reuse. A forced full redraw gave the same framebuffer checksums throughout the 82 updates. In local Linux measurements the renderer work fell from about 169 to 15 ms. SDL software presentation reached the panel in roughly 135–168 ms across both modes, versus 354–385 ms previously. Instrumented Windows x64 clients built with MSVC took about 35–45 ms to reach redraw 82 across three trials per mode. These measurements include different amounts of presentation work.
 
+A follow-up on the same 82-redraw sequence measured 68.23 ms in the Windows interpreter and 58.68 ms in the compiled client. A separate Linux software-display check first sampled the open panel after 285.6 and 53.0 ms respectively. Both Linux runs found the same panel interior. These single observations mix redraw time, scheduling and capture latency. They do not establish a speed ratio between modes.
+
 Wine/X11 showed the panel at roughly +80 ms. Windows client sampling and emulation were much slower. Neither establishes a portable delay. To distinguish player speed from observation overhead, repeat on a period Windows system or a full-system VM using guest-side timestamps and a second pass with sparse external capture. Measure the first motion and the first fully open panel separately.
 
 ### Window checks

@@ -195,6 +195,13 @@ void DirectorEngine::onMouseMove(int x, int y) {
     }
 }
 
+// Losing pointer capture (for example an Android ACTION_CANCEL) ends a
+// drag or a synchronous hold without activating a release-only control.
+void DirectorEngine::cancelMouse() {
+    mouseDown_ = doubleClick_ = consumeMouseUp_ = false;
+    draggedChannel_ = clickOn_ = 0;
+}
+
 void DirectorEngine::advanceInputWait() {
     if (!waitingForInput_) return;
     waitingForInput_ = false;

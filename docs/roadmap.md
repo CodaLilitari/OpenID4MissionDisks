@@ -6,7 +6,8 @@
 | Load and translate | Rebuild on input change, bind compiled scripts to the exact input and retain dynamic fallback | Exercise more of the 927 translated handlers |
 | Exercise controls | [Idle, wait and interactive sweeps](traces.md) plus the original Disk 5 inputs, hold and drag | Complete each disk, including failure, retry and exit |
 | Compare with Director | [Wine](disk5-reference.md) and [Windows GDI](windows-reference.md) reference runs. Matched Disk 5 panel motion and selected control outcomes across the collection | Resolve remaining image differences, measure cadence independently and check transitions, cursors and audio |
-| Validate use | Native window and headless checks on both operating systems | Test actual input devices, file selection, audible output and a clean installation |
+| Validate use | Native window and headless checks on Windows and Linux | Test actual input devices, file selection, audible output and a clean installation |
+| [Android](android.md) | Local interpreter APK, verified imports, touch and pointer checks on an emulator, and 33 desktop replays matched on both ARM targets in headless tests | Exercise the system picker and audio on physical devices. Test longer routes and switches between applications. |
 
 ## Why the reference run matters
 

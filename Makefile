@@ -37,7 +37,7 @@ CORE_OBJS_LINUX := $(patsubst src/%.cpp,$(OBJ_LINUX)/%.o,$(CORE_SRCS))
 CORE_OBJS_WIN64 := $(patsubst src/%.cpp,$(OBJ_WIN64)/%.o,$(CORE_SRCS))
 
 .PHONY: all linux win64 headless win64-headless linux-static win64-static headless-static test clean FORCE
-.PHONY: win64-headless-static win64-stage-tests test-reference-static
+.PHONY: win64-headless-static win64-stage-tests test-reference-static android test-android
 
 all: $(BUILD_DIR)/id4_recomp $(BUILD_DIR)/id4_headless linux win64
 
@@ -74,6 +74,14 @@ $(BUILD_DIR)/id4_headless.exe: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/platform/headless
 	$(WIN_CXX) $(WIN_CXXFLAGS) $^ -static -static-libgcc -static-libstdc++ -o $@
 
 win64-headless: $(BUILD_DIR)/id4_headless.exe
+
+# The Android player always loads the user's own files at runtime.
+android:
+	python3 -B tools/id4_android.py --out "$(abspath $(BUILD_DIR))/android"
+
+# Exercise the Java input queue and JNI bridge on Linux without an emulator.
+test-android:
+	python3 -B tests/android/run.py --out "$(abspath $(BUILD_DIR))/android-tests" $(CORE_SRCS)
 
 # Native Linux SDL2 player (BYOA dynamic drop-in)
 linux: $(CORE_OBJS_LINUX)
