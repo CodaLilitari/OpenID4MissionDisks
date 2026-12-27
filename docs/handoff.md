@@ -1,18 +1,18 @@
 # Current handoff
 
-The [first review](review-2026-12-26.md) led to `3046e40`. The [Disk 5 comparison](disk5-reference.md) adds an independent Win16 observation, corrects three skipped input waits and the staggered fill, and keeps held input live through both native runners. Use the [new cockpit route](../tests/inputs/steve-cockpit.json) for interaction tests.
+The [initial review](review-2026-12-26.md) led to `3046e40`. The [Wine reference](disk5-reference.md) led to `fdfe016` and restored the three input waits. The [Windows run](windows-reference.md) now checks the cockpit, the moving panel and one interaction on each other disk.
 
-## Next check
+## Reproduce the current checks
 
-1. Repeat the same Disk 5 route in an isolated Windows environment with an independent 16-bit display driver. Record the stage origin, resolution, color depth, projector hash and driver. Keep all captures private.
-2. Compare the six white ovals and the two animated controls at the ready cockpit. Wine placed the ovals at vertically reflected locations and reported bitmap errors. Confirm their positions before changing the renderer.
-3. After the green control is released, compare the first fully open panel and the next settled image separately. Inspect the small indicator at x = 585–594, y = 416–429. Record the elapsed time to each in the same environment.
-4. Keep the [trace checks](traces.md) separate from the original-player measurements. Re-run the synthetic tests, the optional Win16 image checks and both 11-disk sweeps after any correction.
+1. Use a private copy of a cataloged installation. Follow the [build instructions](../README.md) with an external build folder. Use `ID4_POWERDS_DIR="$D" make BUILD_DIR="$B" test` for the optional reference tests. Install Pillow for the RGB checks and check the test log for skips.
+2. Run the [three sweeps](traces.md#check-all-eleven-disks). The fixed control sweep uses 61 input events, 60 checkpoints and 2,331 steps. A matching replay with a failed checkpoint still fails the sweep.
+3. To diagnose a change, record just the affected route with its documented frame count. Compare the first different tick and field, then examine the corresponding original-player landmark. Keep generated code, static players, media, captures and full traces private.
 
-## Remaining work
+## Next discriminating checks
 
-- `DirectorEngine::callExt` acknowledges `cursor`, `preload` and `puppetTransition` without reproducing their effects. A zero unresolved-call counter cannot prove those operations work.
-- Compare transitions, palette, film-loop timing, text and sprite inks with original frames. Inspect the first divergence in each class before generalizing.
-- Check audio against the actual output device. Headless audio advances by simulation time and reports cast IDs. The loader currently forces the inspected sound looping flag off.
-- Verify visible Windows presentation and hardware input. The hidden window probe covered restart and return to the hub. File selection, switching disks during play and preserving the active movie on a failed load still need interactive checks.
-- Before a public release, test the drop-in package on a clean machine. Ship only the runtime and tools, original documentation and license files. Keep all game-specific output private.
+- **Disk 5 timing.** Measure release, first movement, full panel, first lit state and next color in a full-system Windows guest. Repeat with sparse external capture. All 51 sampled panel images already agree in order. A wall-clock delay chosen from the observed hosts would hide the unresolved timing question.
+- **Disk 2.** Compare the lower band at y = 126–183 while the upper glyphs agree. Isolate the first divergent layer before changing text or palette behavior. The upper-left fighter images on Disks 8 and 9 now agree at the sampled animation phases after the [one-bit matte correction](windows-reference.md#disk-10-beam).
+- **Disk 10.** The transient beam colors now agree. Repeat the original-player route with the same pointer path and no press, then a press at a second aircraft position. Look for persistent score or damage changes. The ship strip follows movement and cannot prove a hit.
+- **Disks 1, 3 and 11.** Separate the moving marker from the scene on Disk 1. On Disk 3 all 16 remaining differences at tick 137 fall on the film loop on channel 24. Compare its blend ink to the indexed palette. On Disk 11 check the clipped tank and the additive layers on channels 14, 17 and 19 against their source rows. [Disk 7](windows-reference.md#disk-7-display-and-cursor) now agrees at ten sampled states. Do not generalize scaling from a single edge.
+- **Player controls and audio.** Verify a hardware mouse, file selection, focus changes during a hold, device output and synchronization. Native window testing covered restart, switching, hub return and failed loads on a private desktop. A cast ID only identifies the requested sound. The loader still disables the inspected sound looping flag.
+- **Coverage.** `DirectorEngine::callExt` acknowledges `cursor`, `preload` and `puppetTransition` without reproducing their effects. Check those visibly, finish each mission and validate a drop-in player on a clean machine before release.

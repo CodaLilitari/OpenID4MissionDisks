@@ -1,6 +1,7 @@
 #include "stage.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -148,6 +149,66 @@ void writePngChunk(std::vector<uint8_t>& out, const char tag[4], const uint8_t* 
     pushBe32(out, crc);
 }
 
+// Registration offsets truncate toward zero. Use the same transform for
+// drawing, the Lingo rectangle and mouse targeting.
+int scaledOffset(int offset, int source, int destination) {
+    return int(int64_t(offset) * destination / source);
+}
+
+SpriteRect bitmapRect(const BitmapData& bm, const RuntimeSprite& sp) {
+    if (bm.width <= 0 || bm.height <= 0) return {};
+    int w = (sp.stretch && sp.width > 0) ? sp.width : bm.width;
+    int h = (sp.stretch && sp.height > 0) ? sp.height : bm.height;
+    int x = sp.locH - scaledOffset(bm.regX, bm.width, w);
+    int y = sp.locV - scaledOffset(bm.regY, bm.height, h);
+    return {x, y, x + w, y + h};
+}
+
+struct BitmapAxis {
+    int source, destination, bias;
+
+    BitmapAxis(int src, int dst, int available, bool horizontal)
+        : source(src), destination(dst), bias(0) {
+        // The clipped end of a stretched bitmap maps to a whole source
+        // pixel before resampling. This changes the repeated rows on Disk 11.
+        if (available > 0 && available < dst) {
+            source = std::max(1, int((int64_t(src) * available + dst / 2) / dst));
+            destination = available;
+        }
+        // The measured horizontal reduction rounds up. Vertical reduction
+        // and enlargement use the lower source sample.
+        if (horizontal && source > destination) bias = destination - 1;
+    }
+
+    int sample(int i) const {
+        return source == destination ? i : int((int64_t(i) * source + bias) / destination);
+    }
+};
+
+uint32_t nearestMacColor(int r, int g, int b) {
+    // Mac system palette components and their saturated sums are multiples
+    // of 17. Resolve that 16x16x16 cube once, including the extra ramps.
+    static const auto table = [] {
+        std::array<uint32_t, 4096> lut{};
+        const auto& palette = getDirector4Palette(-1);
+        for (int i = 0; i < 4096; ++i) {
+            int best = 3 * 255 * 255 + 1;
+            for (uint32_t c : palette) {
+                int dr = ((i >> 8) & 15) * 17 - int((c >> 16) & 255);
+                int dg = ((i >> 4) & 15) * 17 - int((c >> 8) & 255);
+                int db = (i & 15) * 17 - int(c & 255);
+                int d = dr * dr + dg * dg + db * db;
+                if (d < best) {
+                    best = d;
+                    lut[i] = c;
+                }
+            }
+        }
+        return lut;
+    }();
+    return table[(r / 17 << 8) | (g / 17 << 4) | (b / 17)];
+}
+
 } // namespace
 
 void drawBitmapText(std::vector<uint32_t>& fb, int fbW, int fbH, int x, int y,
@@ -196,6 +257,7 @@ void Stage::reset(const MovieData* movie) {
     paletteId_ = movie ? movie->defaultPalette : -1;
     for (auto& sp : sprites_) sp = RuntimeSprite{};
     fb_.assign(size_t(width_) * size_t(height_), 0xFF000000u);
+    cache_ = {};
     trailsFb_.clear();
     hasTrails_ = false;
 }
@@ -204,7 +266,12 @@ void Stage::applyScoreFrame(const ScoreFrame& frame, bool frameChanged) {
     if (frame.paletteId != 0) paletteId_ = frame.paletteId;
     for (int ch = 0; ch < 48; ++ch) {
         RuntimeSprite& dst = sprites_[ch];
-        if (dst.puppet) continue; // Puppeted sprites keep Lingo-controlled state across score frames!
+        if (dst.puppet) {
+            // Script ownership preserves the transform and visibility. The
+            // visible film loop still advances once per score transition.
+            if (frameChanged && dst.visible) advanceFilmLoop(dst);
+            continue;
+        }
         const ScoreSprite& src = frame.channels[ch];
         bool sameCast = (dst.castId == src.castId && dst.spriteType == src.spriteType);
         dst.spriteType = src.spriteType;
@@ -223,32 +290,21 @@ void Stage::applyScoreFrame(const ScoreFrame& frame, bool frameChanged) {
         dst.moveable = src.moveable;
         dst.trails = src.trails;
         if (!sameCast) dst.filmLoopFrame = 0;
-        else if (frameChanged && movie_) {
-            if (const CastMember* cm = movie_->findCast(dst.castId)) {
-                if (cm->type == CastType::FilmLoop && !cm->filmLoop.frames.empty()) {
-                    ++dst.filmLoopFrame;
-                    if (dst.filmLoopFrame >= int(cm->filmLoop.frames.size())) {
-                        dst.filmLoopFrame = cm->filmLoop.looping ? 0 : int(cm->filmLoop.frames.size() - 1);
-                    }
-                }
-            }
-        }
+        else if (frameChanged) advanceFilmLoop(dst);
     }
 }
 
+void Stage::advanceFilmLoop(RuntimeSprite& sp) const {
+    if (!movie_ || !sp.castId) return;
+    const CastMember* cm = movie_->findCast(sp.castId);
+    if (!cm || cm->type != CastType::FilmLoop || cm->filmLoop.frames.empty()) return;
+    const int size = int(cm->filmLoop.frames.size());
+    if (++sp.filmLoopFrame >= size) sp.filmLoopFrame = cm->filmLoop.looping ? 0 : size - 1;
+}
+
 void Stage::advanceFilmLoops() {
-    if (!movie_) return;
-    for (int ch = 0; ch < 48; ++ch) {
-        RuntimeSprite& sp = sprites_[ch];
-        if (sp.spriteType == 0 || sp.castId == 0 || !sp.visible) continue;
-        if (const CastMember* cm = movie_->findCast(sp.castId)) {
-            if (cm->type == CastType::FilmLoop && !cm->filmLoop.frames.empty()) {
-                ++sp.filmLoopFrame;
-                if (sp.filmLoopFrame >= int(cm->filmLoop.frames.size())) {
-                    sp.filmLoopFrame = cm->filmLoop.looping ? 0 : int(cm->filmLoop.frames.size() - 1);
-                }
-            }
-        }
+    for (auto& sp : sprites_) {
+        if (sp.spriteType && sp.visible) advanceFilmLoop(sp);
     }
 }
 
@@ -278,15 +334,7 @@ SpriteRect Stage::spriteRect(int ch) const {
 
     const CastMember* cm = movie_->findCast(sp.castId);
     if (cm && cm->type == CastType::Bitmap && cm->bitmap.width > 0 && cm->bitmap.height > 0) {
-        int w = (sp.stretch && sp.width > 0) ? sp.width : cm->bitmap.width;
-        int h = (sp.stretch && sp.height > 0) ? sp.height : cm->bitmap.height;
-        double sx = (cm->bitmap.width > 0) ? double(w) / double(cm->bitmap.width) : 1.0;
-        double sy = (cm->bitmap.height > 0) ? double(h) / double(cm->bitmap.height) : 1.0;
-        r.left = sp.locH - static_cast<int>(std::lround(cm->bitmap.regX * sx));
-        r.top = sp.locV - static_cast<int>(std::lround(cm->bitmap.regY * sy));
-        r.right = r.left + w;
-        r.bottom = r.top + h;
-        return r;
+        return bitmapRect(cm->bitmap, sp);
     }
     if (cm && cm->type == CastType::FilmLoop) {
         int flW = std::max<int>(1, cm->filmLoop.right - cm->filmLoop.left);
@@ -329,10 +377,11 @@ void Stage::setSpriteRect(int ch, int left, int top, int right, int bottom) {
     sp.stretch = true;
     const CastMember* cm = movie_ ? movie_->findCast(sp.castId) : nullptr;
     if (cm && cm->type == CastType::Bitmap && cm->bitmap.width > 0 && cm->bitmap.height > 0) {
-        double sx = double(w) / double(cm->bitmap.width);
-        double sy = double(h) / double(cm->bitmap.height);
-        sp.locH = left + static_cast<int>(std::lround(cm->bitmap.regX * sx));
-        sp.locV = top + static_cast<int>(std::lround(cm->bitmap.regY * sy));
+        sp.locH = left + scaledOffset(cm->bitmap.regX, cm->bitmap.width, w);
+        sp.locV = top + scaledOffset(cm->bitmap.regY, cm->bitmap.height, h);
+    } else if (cm && cm->type == CastType::FilmLoop) {
+        sp.locH = left + w / 2;
+        sp.locV = top + h / 2;
     } else {
         sp.locH = left;
         sp.locV = top;
@@ -348,8 +397,8 @@ bool Stage::pointInSprite(int ch, int x, int y) const {
 
     const CastMember* cm = movie_->findCast(sp.castId);
     if (cm && cm->type == CastType::Bitmap && cm->bitmap.width > 0 && cm->bitmap.height > 0) {
-        int bx = ((x - r.left) * cm->bitmap.width) / std::max(1, r.width());
-        int by = ((y - r.top) * cm->bitmap.height) / std::max(1, r.height());
+        int bx = BitmapAxis(cm->bitmap.width, r.width(), width_ - r.left, true).sample(x - r.left);
+        int by = BitmapAxis(cm->bitmap.height, r.height(), height_ - r.top, false).sample(y - r.top);
         bx = std::clamp(bx, 0, cm->bitmap.width - 1);
         by = std::clamp(by, 0, cm->bitmap.height - 1);
         size_t idx = size_t(by) * size_t(cm->bitmap.width) + size_t(bx);
@@ -421,7 +470,12 @@ void Stage::blendPixel(int x, int y, uint32_t srcRgb, uint8_t ink, uint8_t blend
             break;
         }
         case 33: // addPin
+            if (!srcRgb) return;
             rr = std::min(255, sr + dr); rg = std::min(255, sg + dg); rb = std::min(255, sb + db);
+            if (paletteId_ != -7 && alpha255 == 255 && rr % 17 == 0 && rg % 17 == 0 && rb % 17 == 0) {
+                fb_[idx] = 0xFF000000u | nearestMacColor(rr, rg, rb);
+                return;
+            }
             break;
         case 35: // subPin
             rr = std::max(0, dr - sr); rg = std::max(0, dg - sg); rb = std::max(0, db - sb);
@@ -458,12 +512,14 @@ void Stage::drawBitmap(const BitmapData& bm, const RuntimeSprite& sp, int dstX, 
     int x0 = std::max(0, dstX);
     int x1 = std::min(width_, dstX + dstW);
 
+    const BitmapAxis columns(bm.width, dstW, width_ - dstX, true);
+    const BitmapAxis rows(bm.height, dstH, height_ - dstY, false);
     for (int py = y0; py < y1; ++py) {
-        int sy = ((py - dstY) * bm.height) / dstH;
+        int sy = rows.sample(py - dstY);
         if (sy < 0 || sy >= bm.height) continue;
         size_t rowOff = size_t(sy) * size_t(bm.width);
         for (int px = x0; px < x1; ++px) {
-            int sx = dstW == bm.width ? px - dstX : ((px - dstX) * bm.width) / dstW;
+            int sx = columns.sample(px - dstX);
             if (sx < 0 || sx >= bm.width) continue;
             size_t pidx = rowOff + size_t(sx);
             uint8_t pval = bm.pixels[pidx];
@@ -473,7 +529,10 @@ void Stage::drawBitmap(const BitmapData& bm, const RuntimeSprite& sp, int dstX, 
             uint32_t rgb = 0;
             if (bm.bitDepth == 1) {
                 if (pval == 0) {
-                    if (sp.ink == 1 || sp.ink == 36 || sp.ink == 8 || sp.ink == 32) continue;
+                    // Matte ink already removed the exterior above. Enclosed
+                    // zero bits carry the sprite's background color.
+                    if (sp.ink == 1 || sp.ink == 36 || sp.ink == 32 ||
+                        (sp.ink == 8 && pidx >= bm.matteMask.size())) continue;
                     rgb = bgRgb;
                 } else {
                     if (sp.ink == 5) continue;
@@ -495,11 +554,24 @@ void Stage::drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, in
     const auto& pal = getDirector4Palette(paletteId_);
     uint32_t fgRgb = pal[sp.foreColor];
     uint32_t bgRgb = pal[sp.backColor];
-    int border = sp.lineSize;
+    // In the score, size 1 is a fill without a stroke and 2 adds one
+    // pixel. A line still needs at least one pixel to be visible.
+    const int border = std::max(0, int(sp.lineSize) - 1);
 
     // Shape ink 36 / 8 with pattern==0 or no-fill invisible hotspot shapes (used heavily as click targets!)
     bool transparentBg = (sp.ink == 36 || sp.ink == 1 || sp.ink == 8);
     if (sh.shapeType == 4) {
+        if (sp.ink == 36 && sp.foreColor == sp.backColor) return;
+        // A one-pixel-wide cursor fills its score rectangle. Interpolating
+        // through both outer corners loses a pixel and overshoots the box.
+        if (border <= 1 && (dstW == 1 || dstH == 1)) {
+            for (int y = std::max(0, dstY); y < std::min(height_, dstY + dstH); ++y) {
+                for (int x = std::max(0, dstX); x < std::min(width_, dstX + dstW); ++x) {
+                    blendPixel(x, y, fgRgb, sp.ink, sp.blend);
+                }
+            }
+            return;
+        }
         // Line
         int steps = std::max(dstW, dstH);
         for (int i = 0; i <= steps; ++i) {
@@ -523,24 +595,44 @@ void Stage::drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, in
     double rx = dstW * 0.5, ry = dstH * 0.5;
     double cx = dstX + rx, cy = dstY + ry;
 
-    // Standard Director 4 / QuickDraw 8x8 fill patterns (1-based pattern ID)
+    // Stage-relative fill. Patterns 2, 3, 6 and 20 were measured on Windows.
+    // The other striped/stippled patterns are still approximations.
     auto patternBit = [](uint16_t patId, int x, int y) -> bool {
         int px = x & 7, py = y & 7;
         switch (patId) {
             case 0: return false;                                            // hollow
             case 1: return true;                                             // solid foreground
-            case 2: return false;                                            // solid background (transparent under ink 36)
-            case 3: return (px & 3) != ((py & 1) * 2);                      // 75%, stagger holes by two pixels
+            case 2: return (py & 1) || ((px + py) & 3) != 2;                 // 87.5%
+            case 3: return (px & 3) != ((py & 1) ? 0 : 2);                  // 75%, Windows stage phase
             case 4: return ((px + py) & 1) == 0;                             // 50% checkerboard
             case 5: return ((px & 1) == 0) && ((py & 1) == 0);               // 25% foreground stipple
-            case 6: return ((px & 3) == ((py & 3) ^ 2)) && ((py & 1) == 0);  // light stipple (~12.5%)
+            case 6: return ((px + py) & 1) == 0;                             // 50%
             case 7: return (py & 1) == 0;                                    // horizontal stripes
+            case 20: return (py & 3) == 1;                                   // one row in four
             default: return ((px + py) & 1) == 0;                            // generic patterned fill
         }
     };
 
+    // Measured scanline insets for unoutlined, background-transparent
+    // round rectangles. The last column and row stay outside the fill.
+    // The two ends are asymmetric. See docs/windows-reference.md.
+    static constexpr std::array upper{6, 4, 2, 2, 1, 1};
+    static constexpr std::array lower{3, 2, 1, 1, 1};
+    const bool roundedFill = sh.shapeType == 2 && sh.fill && border == 0 && sp.ink == 36 &&
+                             dstW > 2 * upper[0] && dstH > int(upper.size() + lower.size());
     for (int py = y0; py < y1; ++py) {
-        for (int px = x0; px < x1; ++px) {
+        int left = x0, right = x1;
+        if (roundedFill) {
+            const int y = py - dstY;
+            const int fromBottom = dstH - 2 - y;
+            if (fromBottom < 0) continue;
+            int inset = 0;
+            if (y < int(upper.size())) inset = upper[y];
+            else if (fromBottom < int(lower.size())) inset = lower[fromBottom];
+            left = std::max(x0, dstX + inset);
+            right = std::min(x1, dstX + dstW - std::max(1, inset));
+        }
+        for (int px = left; px < right; ++px) {
             bool inside = true;
             bool onEdge = false;
             if (sh.shapeType == 3) { // Oval
@@ -607,13 +699,8 @@ void Stage::drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
     if (!cm) return;
 
     if (cm->type == CastType::Bitmap) {
-        int w = (sp.stretch && sp.width > 0) ? sp.width : cm->bitmap.width;
-        int h = (sp.stretch && sp.height > 0) ? sp.height : cm->bitmap.height;
-        double sx = (cm->bitmap.width > 0) ? double(w) / double(cm->bitmap.width) : 1.0;
-        double sy = (cm->bitmap.height > 0) ? double(h) / double(cm->bitmap.height) : 1.0;
-        int dstX = sp.locH + offsetX - static_cast<int>(std::lround(cm->bitmap.regX * sx));
-        int dstY = sp.locV + offsetY - static_cast<int>(std::lround(cm->bitmap.regY * sy));
-        drawBitmap(cm->bitmap, sp, dstX, dstY, w, h);
+        auto rect = bitmapRect(cm->bitmap, sp);
+        drawBitmap(cm->bitmap, sp, rect.left + offsetX, rect.top + offsetY, rect.width(), rect.height());
     } else if (cm->type == CastType::Shape) {
         int w = (sp.width > 0) ? sp.width : (cm->shape.right - cm->shape.left);
         int h = (sp.height > 0) ? sp.height : (cm->shape.bottom - cm->shape.top);
@@ -627,6 +714,13 @@ void Stage::drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
         const ScoreFrame& flFrame = cm->filmLoop.frames[size_t(fidx)];
         int flCenterX = (cm->filmLoop.left + cm->filmLoop.right) / 2;
         int flCenterY = (cm->filmLoop.top + cm->filmLoop.bottom) / 2;
+        // Project child coordinates into a stretched loop before rasterizing.
+        // The fill pattern stays in stage coordinates, including at the edges.
+        const int flWidth = cm->filmLoop.right - cm->filmLoop.left;
+        const int flHeight = cm->filmLoop.bottom - cm->filmLoop.top;
+        const bool resize = sp.stretch && flWidth > 0 && flHeight > 0 &&
+                            sp.width > 0 && sp.height > 0 &&
+                            (sp.width != flWidth || sp.height != flHeight);
         int dx = sp.locH + offsetX - flCenterX;
         int dy = sp.locV + offsetY - flCenterY;
         for (int ch = 0; ch < 48; ++ch) {
@@ -641,6 +735,15 @@ void Stage::drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
             subSp.width = sub.width;
             subSp.height = sub.height;
             subSp.stretch = sub.stretch;
+            if (resize) {
+                const double sx = double(sp.width) / flWidth;
+                const double sy = double(sp.height) / flHeight;
+                subSp.locH = flCenterX - sp.width / 2 + int(std::lround((sub.locH - cm->filmLoop.left) * sx));
+                subSp.locV = flCenterY - sp.height / 2 + int(std::lround((sub.locV - cm->filmLoop.top) * sy));
+                subSp.width = int(std::lround(sub.width * sx));
+                subSp.height = int(std::lround(sub.height * sy));
+                subSp.stretch = true;
+            }
             subSp.ink = (sp.ink != 0) ? sp.ink : sub.ink;
             subSp.foreColor = sub.foreColor;
             subSp.backColor = sub.backColor;
@@ -651,7 +754,7 @@ void Stage::drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
     }
 }
 
-void Stage::render(const std::unordered_map<int, std::string>& fieldTexts) {
+void Stage::render(const std::unordered_map<int, std::string>& fieldTexts, bool repeatedUpdate) {
     if (!movie_) return;
     const auto& pal = getDirector4Palette(paletteId_);
     uint32_t bgCol = 0xFF000000u | pal[stageColor_];
@@ -661,13 +764,45 @@ void Stage::render(const std::unordered_map<int, std::string>& fieldTexts) {
         if (sprites_[ch].visible && sprites_[ch].trails) { anyTrails = true; break; }
     }
 
-    if (anyTrails && hasTrails_ && trailsFb_.size() == fb_.size()) {
+    // A synchronous updateStage loop often moves only a few foreground
+    // sprites. Save the pixels below the first changed channel. Never reuse
+    // those pixels after a score render, a text/palette change or trails.
+    int first = 0;
+    int saveBefore = 0;
+    if (repeatedUpdate && !anyTrails) {
+        if (cache_.layers >= 0 && cache_.color == stageColor_ &&
+            cache_.palette == paletteId_ && cache_.fields == fieldTexts) {
+            int common = 0;
+            while (common < 48 && sprites_[common] == cache_.sprites[common]) ++common;
+            if (common == 48) return;
+            if (cache_.layers > 0 && cache_.layers <= common) {
+                first = cache_.layers;
+            } else {
+                saveBefore = common;
+            }
+        }
+        cache_.sprites = sprites_;
+        cache_.fields = fieldTexts;
+        cache_.color = stageColor_;
+        cache_.palette = paletteId_;
+        cache_.layers = first;
+    } else {
+        cache_.layers = -1;
+    }
+
+    if (first > 0) {
+        fb_ = cache_.pixels;
+    } else if (anyTrails && hasTrails_ && trailsFb_.size() == fb_.size()) {
         fb_ = trailsFb_;
     } else {
         std::fill(fb_.begin(), fb_.end(), bgCol);
     }
 
-    for (int ch = 0; ch < 48; ++ch) {
+    for (int ch = first; ch < 48; ++ch) {
+        if (saveBefore > 0 && ch == saveBefore) {
+            cache_.pixels = fb_;
+            cache_.layers = ch;
+        }
         drawSprite(sprites_[ch], 0, 0, fieldTexts, 0);
     }
 

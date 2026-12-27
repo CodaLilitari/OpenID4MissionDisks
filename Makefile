@@ -37,7 +37,7 @@ CORE_OBJS_LINUX := $(patsubst src/%.cpp,$(OBJ_LINUX)/%.o,$(CORE_SRCS))
 CORE_OBJS_WIN64 := $(patsubst src/%.cpp,$(OBJ_WIN64)/%.o,$(CORE_SRCS))
 
 .PHONY: all linux win64 headless win64-headless linux-static win64-static headless-static test clean FORCE
-.PHONY: win64-headless-static
+.PHONY: win64-headless-static win64-stage-tests test-reference-static
 
 all: $(BUILD_DIR)/id4_recomp $(BUILD_DIR)/id4_headless linux win64
 
@@ -138,8 +138,30 @@ win64-static: $(CORE_OBJS_WIN64) $(OBJ_WIN64)/runtime/director_engine_static.o $
 		$(OBJ_WIN64)/recomp_scripts.o \
 		$(OBJ_WIN64)/platform/win32_main.o $(WIN_LDFLAGS) -o $(BUILD_DIR)/OpenID4MissionDisks-static.exe
 
-test: headless
-	ID4_HEADLESS="$(ID4_HEADLESS)" python3 -B -m unittest discover -s tests -v
+$(BUILD_DIR)/stage_test: tests/stage_test.cpp $(CORE_OBJS_LINUX)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+$(BUILD_DIR)/stage_test_static: tests/stage_test.cpp $(filter-out $(OBJ_LINUX)/runtime/director_engine.o,$(CORE_OBJS_LINUX)) $(OBJ_LINUX)/runtime/director_engine_static.o $(OBJ_LINUX)/recomp_scripts.o
+	$(CXX) $(CXXFLAGS) -DID4_STATIC_RECOMP $^ -o $@
+
+# Build the synchronous presentation checks for a Windows test host.
+win64-stage-tests: $(BUILD_DIR)/stage_test.exe $(BUILD_DIR)/stage_test_static.exe
+
+$(BUILD_DIR)/stage_test.exe: tests/stage_test.cpp $(CORE_OBJS_WIN64)
+	$(WIN_CXX) $(WIN_CXXFLAGS) $^ -static -static-libgcc -static-libstdc++ -o $@
+
+$(BUILD_DIR)/stage_test_static.exe: tests/stage_test.cpp $(filter-out $(OBJ_WIN64)/runtime/director_engine.o,$(CORE_OBJS_WIN64)) $(OBJ_WIN64)/runtime/director_engine_static.o $(OBJ_WIN64)/recomp_scripts.o
+	$(WIN_CXX) $(WIN_CXXFLAGS) -DID4_STATIC_RECOMP $^ -static -static-libgcc -static-libstdc++ -o $@
+
+test-reference-static: headless-static $(BUILD_DIR)/stage_test_static
+	ID4_HEADLESS="$(abspath $(BUILD_DIR)/id4_headless_static)" ID4_POWERDS_DIR="$(DISKS_DIR)" \
+		ID4_STAGE_TEST="$(abspath $(BUILD_DIR)/stage_test_static)" \
+		python3 -B -m unittest discover -s tests -p 'test_*reference.py' -v
+
+test: headless $(BUILD_DIR)/stage_test
+	$(BUILD_DIR)/stage_test
+	ID4_HEADLESS="$(ID4_HEADLESS)" ID4_STAGE_TEST="$(abspath $(BUILD_DIR)/stage_test)" \
+		python3 -B -m unittest discover -s tests -v
 
 clean:
 	rm -rf $(BUILD_DIR)

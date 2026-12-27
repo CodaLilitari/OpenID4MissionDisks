@@ -1,0 +1,111 @@
+{
+  "supreme": {
+    "projector_sha256": "4e7f91629986c12c5484e6f63a80d837724261be7a5df381c69d7618425f4f20",
+    "rect": [320, 1, 639, 479],
+    "samples": [
+      {"tick": 102, "sha256": "d1b9b4d2a9f74f760c166a1e4bbb53d208d9c4a6912400a43fffa47280aaafdc"},
+      {"tick": 229, "sha256": "ec22c8f05c8342a9516e99a96f0e534bf91b8de7923d648e8e51b40131cdc2d8"}
+    ]
+  },
+  "science": {
+    "projector_sha256": "a0dc547a7f4642193660149cb1102265ef9f4771e720b12b7be035bad05ddc1b",
+    "rect": [40, 39, 245, 126],
+    "samples": [
+      {"tick": 120, "sha256": "c954df4264217e848f0b81efdef1714e2d4c1df248cb932dbb77205896b583ed"},
+      {"tick": 182, "sha256": "43e4c4718a97ef983d1f4f673f64906f3d033f14ebccd421cacd5b5a52122462"}
+    ]
+  },
+  "warrior": {
+    "projector_sha256": "dc09c13c59a8cc2c6f139aa80928b712f7a3687814a88fc8f3903108857f1ac6",
+    "rect": [216, 160, 480, 345],
+    "colors": [[0, 85, 0], [0, 136, 0]],
+    "samples": [
+      {"tick": 116, "sha256": "f991341962807e97e5018b22af84cb5697ad13587a1bde431273e8d432d2fa7f"},
+      {"tick": 137, "sha256": "f542c4f59c204f6cb66c52146f89ea8f169fe23a0de64751b12a9d1dd8b4f978"}
+    ]
+  },
+  "nav": {
+    "projector_sha256": "24aeab59b587f8b9614bebf8ed3480466eab289c1562d4d1b3920c395e7a43a1",
+    "rect": [1, 1, 639, 479],
+    "samples": [
+      {"tick": 60, "sha256": "21f47e9396f594068cb61e5fb56d006786ee33a8f70a85b6a78d2bc48c4210ec"},
+      {"tick": 66, "sha256": "8621f8cf366dcfcbd115c54daca18e2527afda713598a774965722de12b48720"}
+    ]
+  },
+  "dave": {
+    "projector_sha256": "e1ae37b5234e76210205296fb6f379d220e0996d4498c3fa62ac2f6a775ec794",
+    "rect": [1, 1, 639, 479],
+    "samples": [
+      {"tick": 135, "sha256": "cd3c19db6a996712e1254d7cb67c89243a8176811a2c540196e09f80a13e5df4"},
+      {"tick": 167, "sha256": "246a6a18b78577e5ec6f18c0d041a3518152a7fcc9e20b91431e7e826f4dc626"},
+      {"tick": 169, "sha256": "ceb81de3739070c55612fed3fc9b8a26358134b49e2b207a266044a376b69c21"},
+      {"tick": 172, "sha256": "a697ac33fe9d1ab5f68e41537f7ea526c2ce601201865a3387b2028364c915c8"},
+      {"tick": 217, "sha256": "a5af0321f82581e82ad1be3a4a484db01c2cc6da523804314a40f46a87436075"},
+      {"tick": 219, "sha256": "a5af0321f82581e82ad1be3a4a484db01c2cc6da523804314a40f46a87436075"}
+    ]
+  },
+  "prez": {
+    "projector_sha256": "250c520de5077a491370e72ebe1a6c99b1cf3210d116fcc9b645314b4ff6ce0f",
+    "rect": [1, 1, 639, 479],
+    "samples": [
+      {"tick": 15, "sha256": "2e0972103f5205723bb77eba4a39a495c5c9937e429cdbd1d7b2d3642a15a687"},
+      {"tick": 73, "sha256": "950b576aff3303bc542d9ca57ad600ad357b040b089ddd8bb73cecfbfb445bae"},
+      {"tick": 76, "sha256": "c4c72803c90012cc92a22f0b38729b9374415ad0c25bc9e709a0b27bb047ebb8"},
+      {"tick": 79, "sha256": "5127c7cbf2a318efd2b0e5e8031ccc3a2b2d240c63ba7bc7a336800930e945ac"},
+      {"tick": 82, "sha256": "fa8c5b7a7ebab843237c26314176ff938a765999ba35a92ec8a8f43dd1341a17"},
+      {"tick": 85, "sha256": "975000e1f3f9243dcf89f0481127158f81ff7f9335308ed9b8be17c0eef93053"},
+      {"tick": 157, "sha256": "c804eb9dd86ede83d23fb93ffef38db2bf88117527f925adb3a048c391693620"},
+      {"tick": 196, "sha256": "41d4ecf8493d6e7648942ca65d5307821fede9a424bda2f3a5bd43c0bb9f64d6"},
+      {"tick": 264, "sha256": "11d7427e35504d898552665b89e2d868dc7afebcceacd2c22f3e4a49a0d8eef5"},
+      {"tick": 265, "sha256": "22cc934e8bd6a4ff084e32cc199a5704334342cacf9aa0165a7bb878e6a4cb00"}
+    ]
+  },
+  "alien_f": {
+    "projector_sha256": "fd57be5395ba5e88e42dbc4c10f52e28ca30286dacf2b933ec7762ecb87a1c79",
+    "rect": [1, 1, 639, 479],
+    "samples": [
+      {"tick": 52, "sha256": "2b7bd3cd51926718c4c4b67f11687e44aa36c003cfc4828474b6c43519bef77a"},
+      {"tick": 54, "sha256": "24933725d545c01d249f78fc0d2f4502aab21b08a100502d174f9bc8d25bc10f"},
+      {"tick": 59, "sha256": "49b216c1eaeba008df6937178635ab7d5b8d9723c0c37c91c51a7f31d8153fa9"},
+      {"tick": 62, "sha256": "d1e6cad29b6de4d0fc617c138710812973e9eb51cfb18da84cc5ef604e3b6809"},
+      {"tick": 65, "sha256": "b58eed4a95f05d139be5a399c277195dd2fa13f2374f96ebdc49e1b790f8c85d"},
+      {"tick": 68, "sha256": "d8b4383071616c7a584a672f3bdb3e9ab4bf164af0fb4edb0a6d7404f989cd3f"},
+      {"tick": 93, "sha256": "3e0e13ec0e23629f8ba0b07ba79fd330614495f4997442d54724ea63d5f6e559"},
+      {"tick": 94, "sha256": "a7535b3ed427a555b98302998a32c51006f28fa458e671b2692319acff993bcd"},
+      {"tick": 95, "sha256": "a2ec9dfd2c98178259057bef2e96db96d528ee2011e602467cbe200a0d6071ab"}
+    ]
+  },
+  "f18": {
+    "projector_sha256": "f44e572461a14374da2f72ba9e3edacba92ed8dac7877884c5d639fe16aba1d9",
+    "rect": [1, 1, 639, 479],
+    "samples": [
+      {"tick": 52, "sha256": "2b7bd3cd51926718c4c4b67f11687e44aa36c003cfc4828474b6c43519bef77a"},
+      {"tick": 54, "sha256": "24933725d545c01d249f78fc0d2f4502aab21b08a100502d174f9bc8d25bc10f"},
+      {"tick": 60, "sha256": "d8b4383071616c7a584a672f3bdb3e9ab4bf164af0fb4edb0a6d7404f989cd3f"},
+      {"tick": 63, "sha256": "49b216c1eaeba008df6937178635ab7d5b8d9723c0c37c91c51a7f31d8153fa9"},
+      {"tick": 65, "sha256": "b58eed4a95f05d139be5a399c277195dd2fa13f2374f96ebdc49e1b790f8c85d"},
+      {"tick": 74, "sha256": "d1e6cad29b6de4d0fc617c138710812973e9eb51cfb18da84cc5ef604e3b6809"},
+      {"tick": 90, "sha256": "d1e6cad29b6de4d0fc617c138710812973e9eb51cfb18da84cc5ef604e3b6809"},
+      {"tick": 92, "sha256": "d6ef57266cc38494335dd232dba6cd8e4b491688c1d8cc9d69b099a5d81ed91f"},
+      {"tick": 94, "sha256": "a7535b3ed427a555b98302998a32c51006f28fa458e671b2692319acff993bcd"},
+      {"tick": 95, "sha256": "a2ec9dfd2c98178259057bef2e96db96d528ee2011e602467cbe200a0d6071ab"}
+    ]
+  },
+  "bomber": {
+    "projector_sha256": "31a579852271a3474086ed997f91ec7cd48dea4245071175da4fb4b2162ff883",
+    "rect": [1, 266, 639, 420],
+    "samples": [
+      {"tick": 259, "sha256": "5573e759fbe9caa6ce26510dc560cac1badb240eb9c63a167e0e3873dc691cd9"},
+      {"tick": 260, "sha256": "f1ada770eecfae3c4cdc5c4d2515396e455fe6603de5554f5aa7d6fdadcc5ef8"},
+      {"tick": 262, "sha256": "66f849aaddd07e25cbf3467fa09f19ee15bbb87149f105daf88840026bdcd299"}
+    ]
+  },
+  "area51": {
+    "projector_sha256": "20f4ccbe9c1c7e4e857968ae79349afaa50ee6de718b43c961922d51d47ebfcf",
+    "rect": [320, 1, 639, 479],
+    "samples": [
+      {"tick": 130, "sha256": "a8e04c8c7f4f2af362ac32835bd17276172a5119c3369a5ad4149e528f12a623"},
+      {"tick": 164, "sha256": "85d0d0fef46b6f9baddcc86dca115bb4316719b2a8bcbc82211d41730bf6d1c0"}
+    ]
+  }
+}

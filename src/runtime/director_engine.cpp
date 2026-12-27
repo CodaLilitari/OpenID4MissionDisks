@@ -201,6 +201,24 @@ void DirectorEngine::advanceInputWait() {
     lastActivityMs_ = clockMs_;
 }
 
+int DirectorEngine::mouseTarget() const {
+    // The top visible channel can be decoration. For a press or release,
+    // prefer the frontmost button (including release-only buttons) or
+    // draggable sprite under it. Geometric rollOver tests stay independent.
+    const auto acceptsMouse = [this](int slot) {
+        const auto* sc = movie_ && slot ? movie_->findScriptByCastSlot(slot) : nullptr;
+        return sc && (sc->findHandler("mousedown") >= 0 || sc->findHandler("mouseup") >= 0);
+    };
+    int front = 0;
+    for (int ch = 48; ch >= 1; --ch) {
+        if (!stage_.pointInSprite(ch, mouseX_, mouseY_)) continue;
+        if (!front) front = ch;
+        const auto& sp = stage_.sprite(ch);
+        if (sp.moveable || acceptsMouse(sp.scriptId) || acceptsMouse(sp.castId)) return ch;
+    }
+    return front;
+}
+
 void DirectorEngine::onMouseDown(int x, int y, bool doubleClick) {
     mouseX_ = std::clamp(x, 0, stage_.width() - 1);
     mouseY_ = std::clamp(y, 0, stage_.height() - 1);
@@ -214,7 +232,7 @@ void DirectorEngine::onMouseDown(int x, int y, bool doubleClick) {
         return;
     }
 
-    int hit = stage_.hitTest(mouseX_, mouseY_);
+    int hit = mouseTarget();
     clickOn_ = hit;
     if (hit >= 1 && hit <= 48 && stage_.sprite(hit).moveable) {
         draggedChannel_ = hit;
@@ -237,7 +255,7 @@ void DirectorEngine::onMouseUp(int x, int y) {
         return;
     }
 
-    int hit = stage_.hitTest(mouseX_, mouseY_);
+    int hit = mouseTarget();
     if (hit == 0) hit = clickOn_;
     dispatchEvent("mouseup", hit);
     stage_.render(fieldTexts_);
@@ -332,7 +350,7 @@ bool DirectorEngine::shouldBreakLoop() {
 }
 
 void DirectorEngine::updateStageNow() {
-    stage_.render(fieldTexts_);
+    stage_.render(fieldTexts_, true);
     pumpWaitTick(true);
 }
 

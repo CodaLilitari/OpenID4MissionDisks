@@ -1,4 +1,6 @@
-# Disk 5 playback comparison
+# Disk 5 playback comparison under Wine
+
+This is the historical comparison at `fdfe016`. The [Windows follow-up](windows-reference.md) resolves the placement of the ovals and the two indicator colors. It supersedes the earlier cockpit fill phase, timing estimates and open questions below. The [replay guide](traces.md) describes the current regression baseline.
 
 On 26 December 2026 the original Win16 player held each of three opening cards until a new press. At `3046e40` both native runners reached the cockpit without input. Their first **behavioral** difference from the original was leaving card one at tick 11. The native score went to frame 12 instead of holding frame 11. A separate one-row image difference is visible earlier.
 

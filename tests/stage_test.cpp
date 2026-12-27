@@ -1,0 +1,402 @@
+// Synthetic checks by default. Pass a cataloged Disk 5 or 10 for an optional
+// in-memory comparison against the original panel or beam sequence.
+#include "launcher/disk_catalog.hpp"
+#include "runtime/director_engine.hpp"
+#include "runtime/stage.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <iostream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+namespace {
+using namespace id4;
+
+void check(bool ok, const char* message) {
+    if (!ok) {
+        std::cerr << "Stage regression: " << message << '\n';
+        std::exit(1);
+    }
+}
+
+ScoreSprite rectangle(int x, int y, int w, int h, int color) {
+    ScoreSprite sp;
+    sp.spriteType = 7;
+    sp.castId = 1;
+    sp.foreColor = color;
+    sp.backColor = 255;
+    sp.locH = x;
+    sp.locV = y;
+    sp.width = w;
+    sp.height = h;
+    return sp;
+}
+
+void checkLights(MovieData& movie) {
+    auto& loop = movie.cast[2];
+    loop.type = CastType::FilmLoop;
+    loop.filmLoop.left = 19;
+    loop.filmLoop.top = 7;
+    loop.filmLoop.right = 27;
+    loop.filmLoop.bottom = 13;
+    loop.filmLoop.frames.resize(2);
+    loop.filmLoop.frames[0].channels[0] = rectangle(19, 7, 8, 6, 0);
+    loop.filmLoop.frames[1].channels[0] = rectangle(19, 7, 8, 6, 35);
+
+    Stage stage;
+    stage.reset(&movie);
+    ScoreFrame frame;
+    auto& outer = frame.channels[0];
+    outer.spriteType = 16;
+    outer.castId = 2;
+    outer.stretch = true;
+    outer.width = 4;
+    outer.height = 3;
+    outer.locH = 8;
+    outer.locV = 7;
+    stage.applyScoreFrame(frame, true);
+    stage.render({});
+    auto pixel = [&](int x, int y) { return stage.framebuffer()[y * stage.width() + x]; };
+    check(pixel(6, 6) == 0xffffffff && pixel(9, 8) == 0xffffffff &&
+          pixel(5, 6) == 0xff000000 && pixel(10, 8) == 0xff000000 &&
+          pixel(6, 5) == 0xff000000 && pixel(6, 9) == 0xff000000, "resized child bounds");
+
+    stage.setPuppet(1, true);
+    stage.sprite(1).locH = 12;
+    stage.applyScoreFrame({}, false);
+    check(stage.sprite(1).filmLoopFrame == 0, "no extra advance without a score step");
+    stage.applyScoreFrame({}, true);
+    stage.render({});
+    check(pixel(10, 6) == 0xffff0000 && pixel(6, 6) == 0xff000000, "puppet animation and position");
+    stage.applyScoreFrame({}, true);
+    check(stage.sprite(1).filmLoopFrame == 0, "loop wraps");
+    loop.filmLoop.looping = false;
+    stage.applyScoreFrame({}, true);
+    stage.advanceFilmLoops();
+    check(stage.sprite(1).filmLoopFrame == 1, "one-shot loop holds last image");
+    stage.setSpriteRect(1, 3, 2, 8, 6);
+    auto rect = stage.spriteRect(1);
+    check(rect.left == 3 && rect.top == 2 && rect.right == 8 && rect.bottom == 6,
+          "film loop uses a centered registration point");
+}
+
+void checkScaling(MovieData& movie) {
+    auto& image = movie.cast[4];
+    image.type = CastType::Bitmap;
+    auto& bm = image.bitmap;
+    bm.width = bm.height = 5;
+    bm.regX = bm.regY = 3;
+    bm.bitDepth = 8;
+    bm.pixels.assign(25, 0);
+    bm.pixels[1 * 5 + 2] = bm.pixels[3 * 5 + 4] = 35;
+    Stage stage;
+    stage.reset(&movie);
+    auto& sp = stage.sprite(1);
+    sp.castId = 4;
+    sp.stretch = true;
+    sp.ink = 36;
+    sp.backColor = 0;
+    sp.locH = sp.locV = 4;
+    sp.width = sp.height = 3;
+    stage.render({});
+    auto red = [&](int x, int y) { return stage.framebuffer()[y * stage.width() + x] == 0xffff0000; };
+    check(stage.spriteRect(1).left == 3 && stage.spriteRect(1).top == 3, "scaled registration");
+    for (int y = 2; y <= 6; ++y) {
+        for (int x = 2; x <= 6; ++x) {
+            bool visible = (x == 4 && y == 4) || (x == 5 && y == 5);
+            check(red(x, y) == visible && stage.pointInSprite(1, x, y) == visible,
+                  "scaled bitmap pixels and mouse targets agree");
+        }
+    }
+    // Eight of eleven destination rows are visible, mapping to four source rows.
+    stage.setSpriteRect(1, 4, 4, 9, 15);
+    stage.render({});
+    check(!red(6, 5) && red(6, 6) && red(6, 7) && !red(6, 8) &&
+          stage.pointInSprite(1, 6, 6), "clipped bitmap sampling");
+}
+
+void checkMatte(MovieData& movie) {
+    auto& member = movie.cast[5];
+    member.type = CastType::Bitmap;
+    auto& bm = member.bitmap;
+    bm.bitDepth = 1;
+    bm.width = bm.height = 5;
+    bm.pixels.assign(25, 0);
+    bm.matteMask.assign(25, 0);
+    for (int y = 1; y <= 3; ++y) {
+        for (int x = 1; x <= 3; ++x) {
+            bm.matteMask[5 * y + x] = 1;
+            bm.pixels[5 * y + x] = (x != 2 || y != 2);
+        }
+    }
+    Stage stage;
+    stage.reset(&movie);
+    auto& sp = stage.sprite(1);
+    sp.castId = 5;
+    sp.ink = 8;
+    sp.foreColor = 11;
+    sp.backColor = 1;
+    stage.render({});
+    auto pixel = [&](int x, int y) { return stage.framebuffer()[y * stage.width() + x]; };
+    check(pixel(0, 0) == 0xff000000 && !stage.pointInSprite(1, 0, 0), "matte exterior");
+    check(pixel(1, 2) == 0xffffcc00 && stage.pointInSprite(1, 1, 2), "matte foreground");
+    check(pixel(2, 2) == 0xffffffcc && stage.pointInSprite(1, 2, 2), "enclosed matte background");
+    sp.ink = 36;
+    stage.render({});
+    check(pixel(2, 2) == 0xff000000, "background-transparent ink omits zero bits");
+}
+
+void checkInks(MovieData& movie) {
+    Stage stage;
+    stage.reset(&movie);
+    ScoreFrame frame;
+    frame.channels[0] = rectangle(0, 0, 2, 1, 254); // dark grey
+    frame.channels[1] = rectangle(1, 0, 1, 1, 35);  // red
+    frame.channels[1].ink = 33;
+    stage.applyScoreFrame(frame, true);
+    stage.render({});
+    check(stage.framebuffer()[0] == 0xff111111 && stage.framebuffer()[1] == 0xffff0000,
+          "addPin returns to the indexed palette");
+    // The sample starts at (1,1), so a sprite-relative origin would fail.
+    auto checkPattern = [&](int pattern, const std::array<unsigned, 4>& rows) {
+        movie.cast[1].shape.pattern = pattern;
+        frame = {};
+        frame.channels[0] = rectangle(1, 1, 8, 8, 0);
+        stage.applyScoreFrame(frame, true);
+        stage.render({});
+        for (int y = 1; y <= 8; ++y) {
+            unsigned row = 0;
+            for (int x = 1; x <= 8; ++x) {
+                row = (row << 1) | (stage.framebuffer()[y * stage.width() + x] == 0xffffffff);
+            }
+            check(row == rows[(y - 1) % 4], "stage-relative fill pattern");
+        }
+    };
+    checkPattern(2, {0xff, 0xee, 0xff, 0xbb});
+    checkPattern(6, {0xaa, 0x55, 0xaa, 0x55});
+    checkPattern(20, {0xff, 0x00, 0x00, 0x00});
+    checkPattern(3, {0xee, 0xbb, 0xee, 0xbb});
+    frame = {};
+    frame.channels[0] = rectangle(0, 0, 8, 4, 0);
+    for (int lineSize : {1, 2}) {
+        frame.channels[0].lineSize = lineSize;
+        stage.applyScoreFrame(frame, true);
+        stage.render({});
+        check(stage.framebuffer()[2] == (lineSize == 1 ? 0xff000000 : 0xffffffff) &&
+              stage.framebuffer()[stage.width() + 4] == 0xff000000, "stipple and outline");
+    }
+}
+
+void checkShapeEdges() {
+    MovieData movie;
+    movie.stageWidth = 32;
+    movie.stageHeight = 24;
+    auto& shape = movie.cast[1];
+    shape.type = CastType::Shape;
+    shape.shape.shapeType = 2;
+    Stage stage;
+    stage.reset(&movie);
+    ScoreFrame frame;
+    auto& fill = frame.channels[0];
+    fill = rectangle(3, 2, 25, 18, 35);
+    fill.ink = 36;
+    fill.lineSize = 1;
+    auto paint = [&] {
+        stage.applyScoreFrame(frame, true);
+        stage.render({});
+    };
+    auto red = [&](int x, int y) {
+        return stage.framebuffer()[y * stage.width() + x] == 0xffff0000;
+    };
+    paint();
+    check(!red(8, 2) && red(9, 2) && red(21, 2) && !red(22, 2), "rounded top");
+    check(!red(5, 18) && red(6, 18) && red(24, 18) && !red(25, 18), "rounded base");
+    check(red(3, 10) && red(26, 10) && !red(27, 10) && !red(10, 19), "round rectangle edges");
+    fill.locH = -2;
+    fill.locV = -3;
+    paint();
+    check(red(0, 0) && !red(0, 13) && red(1, 13), "clipped corners keep their phase");
+
+    shape.shape.shapeType = 4;
+    shape.shape.lineDirection = 6;
+    fill = rectangle(8, 5, 1, 11, 35);
+    fill.ink = 36;
+    fill.lineSize = 2;
+    paint();
+    check(red(8, 5) && red(8, 15) && !red(8, 16) && !red(9, 5), "vertical cursor endpoints");
+    fill.width = 11;
+    fill.height = 1;
+    paint();
+    check(red(8, 5) && red(18, 5) && !red(19, 5) && !red(8, 6), "horizontal cursor endpoints");
+    fill.height = 9;
+    fill.backColor = fill.foreColor;
+    paint();
+    check(std::all_of(stage.framebuffer().begin(), stage.framebuffer().end(),
+                      [](uint32_t p) { return p == 0xff000000; }), "background-transparent line");
+}
+
+void checkRedraws(MovieData& movie) {
+    auto& field = movie.cast[3];
+    field.type = CastType::Text;
+    field.slot = 3;
+    Stage cached, full;
+    cached.reset(&movie);
+    full.reset(&movie);
+    std::unordered_map<int, std::string> fields{{3, "A"}};
+    ScoreFrame frame;
+    frame.channels[0] = rectangle(-2, 1, 16, 10, 0);
+    frame.channels[1] = rectangle(0, 0, 16, 12, 35);
+    frame.channels[1].castId = 3;
+    frame.channels[2] = rectangle(0, 5, 4, 4, 16);
+    for (auto* st : {&cached, &full}) st->applyScoreFrame(frame, true);
+    for (int n = 0; n < 36; ++n) {
+        if (n == 5) fields[3] = "B";
+        for (auto* st : {&cached, &full}) {
+            if (n != 3) st->sprite(3).locH = n % 17 - 2;
+            if (n == 9) st->sprite(1).visible = false;
+            if (n == 13) st->setStageColor(28);
+            if (n == 17) st->setPalette(-7);
+            st->sprite(3).trails = n >= 20 && n < 25;
+            if (n == 30) st->reset(&movie);
+        }
+        cached.render(fields, n != 28);
+        full.render(fields);
+        check(cached.framebuffer() == full.framebuffer(), "reused layers diverged from a full redraw");
+    }
+}
+
+// Input is always a verified local copy. Compare the *inside* of the
+// moving panel during the release handler, before any new score step.
+// See docs/windows-reference.md for how the original samples were aligned.
+void checkPanel(DirectorEngine& engine) {
+    // Skip the unrelated lamp and note. The note spends one tick inside
+    // its press handler, so the green press occurs one tick earlier here.
+    for (int tick = 1; tick <= 163; ++tick) {
+        if (tick == 16 || tick == 28 || tick == 40) {
+            check(engine.waitingForInput(), "missing opening card");
+            engine.onMouseDown(320, 240);
+            engine.onMouseUp(320, 240);
+        }
+        if (tick == 162) engine.onMouseMove(237, 357);
+        if (tick == 163) engine.onMouseDown(237, 357);
+        engine.stepFrame(engine.framePeriodMs());
+    }
+    check(engine.clickOn() == 8, "green control not selected");
+
+    // The original player was sampled asynchronously. Each of the 51
+    // consecutive samples mapped uniquely to one native redraw in order.
+    constexpr int observed[] = {
+        1, 3, 6, 8, 10, 12, 15, 16, 19, 22, 25, 27, 30, 32, 34, 36, 39,
+        40, 42, 45, 47, 48, 49, 51, 52, 54, 56, 57, 58, 59, 60, 61, 62, 63,
+        64, 65, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 80, 81, 82
+    };
+    const Stage& stage = engine.stage();
+    std::vector<uint8_t> rgb;
+    rgb.reserve(std::size(observed) * 242 * 108 * 3);
+    int updates = 0;
+    size_t next = 0;
+    engine.setPumpCallback([&](bool present) {
+        if (!present) return;
+        ++updates;
+        if (next == std::size(observed) || updates != observed[next]) return;
+        ++next;
+        for (int y = 371; y < 479; ++y) {
+            for (int x = 397; x < 639; ++x) {
+                uint32_t pixel = stage.framebuffer()[y * 640 + x];
+                rgb.push_back(uint8_t(pixel >> 16));
+                rgb.push_back(uint8_t(pixel >> 8));
+                rgb.push_back(uint8_t(pixel));
+            }
+        }
+    });
+    // Use the graphical player's synchronous presentation path with an
+    // in-memory observer. No window, audio device or capture files are needed.
+    engine.setHeadless(false);
+    engine.onMouseUp(237, 357);
+    engine.setPumpCallback({});
+    check(updates == 82 && next == std::size(observed), "panel redraw count");
+    check(computeSha1Hex(rgb.data(), rgb.size()) == "50e08cd35a167fdcecaa15dc97fa2f365e03b1b8",
+          "panel motion differs from Windows reference samples");
+}
+
+// The beam on Disk 10 is shown and removed before the next score step.
+// The two beam colors can be checked independently of the aircraft behind it.
+void checkBeam(DirectorEngine& engine) {
+    for (int tick = 1; tick <= 259; ++tick) {
+        if (tick <= 40 && tick % 10 == 0) {
+            check(engine.waitingForInput(), "missing flight card");
+            engine.onMouseDown(320, 240);
+            engine.onMouseUp(320, 240);
+        }
+        engine.stepFrame(engine.framePeriodMs());
+    }
+    check(engine.currentFrame() == 206, "flight alignment");
+    engine.onMouseMove(399, 85);
+    int updates = 0;
+    engine.setPumpCallback([&](bool present) {
+        if (!present) return;
+        ++updates;
+        std::vector<uint8_t> mask;
+        for (int y = 73; y < 314; ++y) {
+            for (int x = 308; x < 328; ++x) {
+                const auto pixel = engine.stage().framebuffer()[y * 640 + x];
+                mask.push_back(pixel == 0xffffcc00 ? 1 : pixel == 0xffffffcc ? 2 : 0);
+            }
+        }
+        if (updates == 1) {
+            check(computeSha1Hex(mask.data(), mask.size()) == "b2f890b80d2d47c8b0a8f1866a090dbf2ea6d205",
+                  "beam color masks differ from Windows samples");
+        } else {
+            check(std::all_of(mask.begin(), mask.end(), [](uint8_t value) { return value == 0; }),
+                  "beam still visible after redraw");
+        }
+    });
+    engine.setHeadless(false);
+    engine.onMouseDown(399, 85);
+    engine.setPumpCallback({});
+    check(engine.clickOn() == 4 && updates == 3, "unexpected beam redraw count or control");
+    engine.onMouseUp(399, 85);
+}
+
+void checkReference(const std::string& path) {
+    MovieData movie;
+    std::string error;
+    check(loadDirector4Projector(path, movie, error), "could not load projector");
+    const auto* info = findDiskByNumber(movie.diskNumber);
+    check(info && movie.sha1Hex == info->sha1Hex, "expected a cataloged projector");
+    check(movie.stageWidth == 640 && movie.stageHeight == 480, "unexpected stage dimensions");
+    DirectorEngine engine(&movie);
+    engine.setHeadless(true);
+    engine.rng().setSeed(0x1D401996u);
+    engine.startMovie();
+    if (movie.diskNumber == 5) checkPanel(engine);
+    else if (movie.diskNumber == 10) checkBeam(engine);
+    else check(false, "expected Disk 5 or 10");
+    check(engine.totalHandlersExecuted() > 0, "no interactive handlers ran");
+#ifdef ID4_STATIC_RECOMP
+    check(engine.isUsingStaticRecomp() && engine.totalStaticCalls() == engine.totalHandlersExecuted(),
+          "expected every handler to use the matching compiled scripts");
+#else
+    check(!engine.isUsingStaticRecomp() && engine.totalStaticCalls() == 0,
+          "expected the interpreter");
+#endif
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    id4::MovieData movie;
+    movie.stageWidth = 16;
+    movie.stageHeight = 12;
+    movie.cast[1].type = id4::CastType::Shape;
+    checkLights(movie);
+    checkScaling(movie);
+    checkMatte(movie);
+    checkInks(movie);
+    checkShapeEdges();
+    checkRedraws(movie);
+    if (argc == 2) checkReference(argv[1]);
+    else check(argc == 1, "usage: stage_test [Disk 5 or 10 projector]");
+}

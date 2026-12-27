@@ -175,6 +175,11 @@ def record(runner, disk, frames, events, seed=SEED, *, advance_waits=False):
                     states=rows)
 
 
+def valid_fields(row):
+    return all(key in FIELDS and type(value) is (bool if key in ("paused", "quit", "mouse_down") else int)
+               for key, value in row.items())
+
+
 def validate_trace(trace):
     check(isinstance(trace, dict) and trace.get("format") == FORMAT
           and trace.get("mode") in ("dynamic", "static") and isinstance(trace.get("events"), list)
@@ -185,8 +190,7 @@ def validate_trace(trace):
     check(isinstance(rows, list) and len(rows) == trace["frames"] + 1, "Incomplete trace")
     for tick, row in enumerate(rows):
         check(isinstance(row, dict) and set(row) == set(FIELDS) and row["tick"] == tick and
-              all(type(row[k]) is (bool if k in ("paused", "quit", "mouse_down") else int)
-                  for k in FIELDS), f"Invalid observation at tick {tick}")
+              valid_fields(row), f"Invalid observation at tick {tick}")
 
 
 def compare(runner, disk, trace):
@@ -213,21 +217,75 @@ def compare(runner, disk, trace):
 def save_trace(dest, trace, game_dir):
     check(dest.suffix == ".id4trace" and not dest.resolve().is_relative_to(game_dir.resolve()),
           "Use a new .id4trace path outside the game directory")
-    with dest.open("x", encoding="utf-8") as output:
+    # Matching runs should also produce byte-identical recordings on Windows and Linux.
+    with dest.open("x", encoding="utf-8", newline="\n") as output:
         json.dump(trace, output, separators=(",", ":"))
         output.write("\n")
 
 
-def sweep(runner, folder, static, frames, seed, trace_dir=None, *, advance_waits=False):
+def interaction_routes():
+    """Read the fixed-seed routes. Each press must have an expected target."""
+    folder = ROOT / "tests" / "inputs"
+    routes = read_json(folder / "interaction-routes.json")
+    check(isinstance(routes, dict) and set(routes) == {d["slug"] for d in load_known_files()["disks"]},
+          "Expected one interaction route per disk")
+    for slug, route in routes.items():
+        error = f"Invalid interaction route for {slug}"
+        check(isinstance(route, dict) and set(route) == {"frames", "input", "checkpoints"}
+              and integer(route["frames"], 1, MAX_STEPS) and isinstance(route["input"], str)
+              and Path(route["input"]).name == route["input"] and route["input"].endswith(".json"), error)
+        events = read_json(folder / route["input"])
+        inputs_by_tick(events, route["frames"], {"width": 640, "height": 480})
+        stops = route["checkpoints"]
+        check(isinstance(stops, list) and stops, error)
+        by_tick = {}
+        previous = 0
+        for stop in stops:
+            check(isinstance(stop, dict) and {"tick", "frame"} <= set(stop) and valid_fields(stop)
+                  and integer(stop["tick"], previous + 1, route["frames"]), error)
+            previous = stop["tick"]
+            by_tick[previous] = stop
+        # Opening cards use self-contained clicks. Control presses must span
+        # separate steps and have a checked release, even with no visible change.
+        buttons = sorted((e["tick"], e["action"]) for e in events if e["action"] in ("down", "up"))
+        check(buttons and len(buttons) % 2 == 0, error)
+        for (start, down), (end, up) in zip(buttons[::2], buttons[1::2]):
+            hit = by_tick.get(start, {})
+            released = by_tick.get(end, {})
+            check(down == "down" and up == "up" and start < end
+                  and hit.get("mouse_down") is True and integer(hit.get("click_on"), 1, 48)
+                  and released.get("mouse_down") is False, error)
+        route["events"] = events
+    return routes
+
+
+def checkpoint_difference(trace, checkpoints):
+    """Catch a missed control even when the two runners agree on the miss."""
+    for stop in checkpoints:
+        actual = trace["states"][stop["tick"]]
+        for field, expected in stop.items():
+            if actual[field] != expected:
+                return dict(tick=stop["tick"], field=field, expected=expected, actual=actual[field])
+    return None
+
+
+def sweep(runner, folder, static, frames, seed, trace_dir=None, *, advance_waits=False, interactions=False):
     """Fail closed on missing disks, wrong build, fallback calls or incomplete coverage."""
     check(folder.is_dir(), "Sweep requires a directory")
+    check(not interactions or (not advance_waits and frames is None and seed == SEED),
+          "Interaction routes have fixed inputs, lengths and seed")
+    if not interactions and frames is None:
+        frames = 120
+    routes = interaction_routes() if interactions else {}
     verified = verify_disks(folder, require_all=True)
     check(verified["ok"], "Run id4_verify.py verify --require-all on the supplied folder first")
     paths = {f["disk"]: folder / f["path"] for f in verified["files"] if f["status"] == "verified"}
     results = []
     for rec in load_known_files()["disks"]:
         disk = paths[rec["disk"]]
-        trace = record(runner, disk, frames, [], seed, advance_waits=advance_waits)
+        route = routes.get(rec["slug"])
+        trace = record(runner, disk, route["frames"] if route else frames,
+                       route["events"] if route else [], seed, advance_waits=advance_waits)
         check(trace["sha1"] == rec["sha1"] and trace["mode"] == "dynamic",
               "Expected the dynamic runner and verified projector")
         if trace_dir:
@@ -235,15 +293,25 @@ def sweep(runner, folder, static, frames, seed, trace_dir=None, *, advance_waits
         row = compare(static, disk, trace)
         if advance_waits:
             row["wait_clicks"] = [event["tick"] for event in trace["events"]]
+        if route:
+            row.update(input=route["input"], events=len(route["events"]), checkpoints=len(route["checkpoints"]),
+                       checkpoint_difference=checkpoint_difference(trace, route["checkpoints"]))
         end = trace["states"][-1]
         row.update(disk=rec["disk"], nonuniform_steps=sum(s["different_pixels"] > 0 for s in trace["states"][1:]),
                    **{k: end[k] for k in ("loop_limits", "unresolved_calls", "unknown_opcodes")})
-        row["ok"] = (row["matched"] and row["mode"] == "static"
+        row["ok"] = (row["matched"] and not row.get("checkpoint_difference") and row["mode"] == "static"
                      and row["static_fns"] == rec["handlers"] and row["static_calls"] == row["handlers"]
                      and row["handlers"] > 0 and row["nonuniform_steps"] > 0 and not any(row[k] for k in
                          ("loop_limits", "unresolved_calls", "unknown_opcodes")))
         results.append(row)
-    return {"ok": all(row["ok"] for row in results), "disks": results, "seed": seed, "frames": frames}
+    result = dict(ok=all(row["ok"] for row in results), disks=results, seed=seed, frames=frames)
+    if interactions:
+        # These routes have different lengths. Keep frames as the per-disk
+        # option and report the actual totals separately.
+        result.update(total_steps=sum(row["frames"] for row in results),
+                      events=sum(row["events"] for row in results),
+                      checkpoints=sum(row["checkpoints"] for row in results))
+    return result
 
 
 def read_json(path):
@@ -262,10 +330,13 @@ def main():
         else:
             p.add_argument("--static", type=Path, required=True)
             p.add_argument("--trace-dir", type=Path, help="Existing directory for new traces")
-            p.add_argument("--advance-waits", action="store_true",
-                           help="Record a center click at each input wait and replay those exact clicks")
+            mode = p.add_mutually_exclusive_group()
+            mode.add_argument("--advance-waits", action="store_true",
+                              help="Record a center click at each input wait and replay those exact clicks")
+            mode.add_argument("--interactions", action="store_true",
+                              help="Exercise each disk's controls with fixed routes and verify checkpoints")
         if command != "compare":
-            p.add_argument("--frames", type=int, default=120)
+            p.add_argument("--frames", type=int, default=120 if command == "record" else None)
             p.add_argument("--seed", type=int, default=SEED)
         if command == "record":
             p.add_argument("--events", type=Path, help="JSON array of mouse events")
@@ -280,7 +351,7 @@ def main():
             result = compare(args.runner, args.path, read_json(args.trace))
         else:
             result = sweep(args.runner, args.path, args.static, args.frames, args.seed, args.trace_dir,
-                           advance_waits=args.advance_waits)
+                           advance_waits=args.advance_waits, interactions=args.interactions)
         print(json.dumps(result))
         return 0 if result.get("ok", result.get("matched", True)) else 2
     except (OSError, ValueError) as error:

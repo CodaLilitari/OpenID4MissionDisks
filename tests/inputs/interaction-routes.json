@@ -1,0 +1,128 @@
+{
+  "supreme": {
+    "input": "supreme-controls.json",
+    "frames": 229,
+    "checkpoints": [
+      {"tick": 102, "frame": 25, "click_on": 0, "mouse_down": false},
+      {"tick": 123, "frame": 29, "click_on": 3, "mouse_down": true, "sound2": 99},
+      {"tick": 126, "frame": 32, "click_on": 3, "mouse_down": false, "sound1": 96, "sound2": 99},
+      {"tick": 229, "frame": 79, "click_on": 3, "mouse_down": false, "frame_crc32": 737984101}
+    ]
+  },
+  "science": {
+    "input": "science-controls.json",
+    "frames": 222,
+    "checkpoints": [
+      {"tick": 120, "frame": 33, "click_on": 0, "mouse_down": false},
+      {"tick": 123, "frame": 38, "click_on": 2, "mouse_down": true, "sound1": 170, "sound2": 168},
+      {"tick": 126, "frame": 41, "click_on": 2, "mouse_down": false, "sound1": 170},
+      {"tick": 182, "frame": 64, "click_on": 2, "mouse_down": false, "frame_crc32": 1349009755},
+      {"tick": 222, "frame": 38, "click_on": 2, "mouse_down": false}
+    ]
+  },
+  "warrior": {
+    "input": "warrior-controls.json",
+    "frames": 196,
+    "checkpoints": [
+      {"tick": 116, "frame": 105, "click_on": 0, "mouse_down": false},
+      {"tick": 133, "frame": 108, "click_on": 13, "mouse_down": true, "sound2": 216},
+      {"tick": 136, "frame": 112, "click_on": 13, "mouse_down": false, "sound2": 212},
+      {"tick": 137, "frame": 113, "click_on": 13, "mouse_down": false, "sound2": 212, "frame_crc32": 3957019993},
+      {"tick": 196, "frame": 126, "click_on": 13, "mouse_down": false}
+    ]
+  },
+  "nav": {
+    "input": "nav-controls.json",
+    "frames": 118,
+    "checkpoints": [
+      {"tick": 60, "frame": 13, "click_on": 0, "mouse_down": false},
+      {"tick": 63, "frame": 4, "click_on": 47, "mouse_down": true, "sound1": 195, "sound2": 198},
+      {"tick": 66, "frame": 16, "click_on": 47, "mouse_down": false, "sound2": 191, "frame_crc32": 4093585183},
+      {"tick": 118, "frame": 20, "click_on": 47, "mouse_down": false}
+    ]
+  },
+  "steve": {
+    "input": "steve-cockpit.json",
+    "frames": 176,
+    "checkpoints": [
+      {"tick": 120, "frame": 36, "click_on": 0, "mouse_down": false},
+      {"tick": 122, "frame": 36, "click_on": 10, "mouse_down": true},
+      {"tick": 123, "frame": 35, "click_on": 10, "mouse_down": false, "sound1": 100},
+      {"tick": 136, "frame": 36, "click_on": 10, "mouse_down": true},
+      {"tick": 137, "frame": 35, "click_on": 10, "mouse_down": false, "sound1": 100},
+      {"tick": 150, "frame": 35, "click_on": 5, "mouse_down": true},
+      {"tick": 151, "frame": 36, "click_on": 5, "mouse_down": false},
+      {"tick": 164, "frame": 35, "click_on": 8, "mouse_down": true},
+      {"tick": 165, "frame": 36, "click_on": 8, "mouse_down": false, "sound1": 91},
+      {"tick": 176, "frame": 35, "click_on": 8, "mouse_down": false, "frame_crc32": 1901607943}
+    ]
+  },
+  "dave": {
+    "input": "dave-controls.json",
+    "frames": 239,
+    "checkpoints": [
+      {"tick": 135, "frame": 6, "click_on": 0, "mouse_down": false},
+      {"tick": 163, "frame": 7, "click_on": 14, "mouse_down": true, "sound1": 230},
+      {"tick": 166, "frame": 9, "click_on": 14, "mouse_down": false, "sound1": 230, "sound2": 100},
+      {"tick": 167, "frame": 10, "click_on": 14, "mouse_down": false, "sound1": 230, "sound2": 132, "frame_crc32": 2200917571},
+      {"tick": 239, "frame": 19, "click_on": 14, "mouse_down": false}
+    ]
+  },
+  "prez": {
+    "input": "prez-controls.json",
+    "frames": 278,
+    "checkpoints": [
+      {"tick": 196, "frame": 160, "click_on": 0, "mouse_down": false},
+      {"tick": 199, "frame": 159, "click_on": 9, "mouse_down": true},
+      {"tick": 202, "frame": 167, "click_on": 9, "mouse_down": false},
+      {"tick": 265, "frame": 198, "click_on": 9, "mouse_down": false, "frame_crc32": 811865111},
+      {"tick": 278, "frame": 199, "click_on": 9, "mouse_down": false}
+    ]
+  },
+  "alien_f": {
+    "input": "fighters-controls.json",
+    "frames": 149,
+    "checkpoints": [
+      {"tick": 52, "frame": 27, "click_on": 0, "mouse_down": false},
+      {"tick": 55, "frame": 33, "click_on": 1, "mouse_down": true, "sound1": 209, "sound2": 208},
+      {"tick": 58, "frame": 36, "click_on": 1, "mouse_down": false},
+      {"tick": 94, "frame": 48, "click_on": 2, "mouse_down": true, "sound1": 209, "sound2": 215, "frame_crc32": 3225303330},
+      {"tick": 97, "frame": 51, "click_on": 2, "mouse_down": false, "sound2": 215},
+      {"tick": 149, "frame": 51, "click_on": 2, "mouse_down": false}
+    ]
+  },
+  "f18": {
+    "input": "fighters-controls.json",
+    "frames": 149,
+    "checkpoints": [
+      {"tick": 52, "frame": 27, "click_on": 0, "mouse_down": false},
+      {"tick": 55, "frame": 33, "click_on": 1, "mouse_down": true, "sound1": 209, "sound2": 208},
+      {"tick": 58, "frame": 36, "click_on": 1, "mouse_down": false},
+      {"tick": 94, "frame": 48, "click_on": 2, "mouse_down": true, "sound1": 209, "sound2": 215, "frame_crc32": 3225303330},
+      {"tick": 97, "frame": 51, "click_on": 2, "mouse_down": false, "sound2": 215},
+      {"tick": 149, "frame": 51, "click_on": 2, "mouse_down": false}
+    ]
+  },
+  "bomber": {
+    "input": "bomber-controls.json",
+    "frames": 342,
+    "checkpoints": [
+      {"tick": 259, "frame": 206, "click_on": 0, "mouse_down": false},
+      {"tick": 260, "frame": 207, "click_on": 4, "mouse_down": true, "sound1": 207},
+      {"tick": 262, "frame": 209, "click_on": 4, "mouse_down": true, "sound1": 207, "frame_crc32": 3988027551},
+      {"tick": 263, "frame": 210, "click_on": 4, "mouse_down": false, "sound1": 207},
+      {"tick": 342, "frame": 217, "click_on": 4, "mouse_down": false}
+    ]
+  },
+  "area51": {
+    "input": "area51-controls.json",
+    "frames": 233,
+    "checkpoints": [
+      {"tick": 130, "frame": 98, "click_on": 0, "mouse_down": false},
+      {"tick": 133, "frame": 97, "click_on": 37, "mouse_down": true},
+      {"tick": 136, "frame": 100, "click_on": 37, "mouse_down": false},
+      {"tick": 164, "frame": 94, "click_on": 37, "mouse_down": false, "frame_crc32": 3450364072},
+      {"tick": 233, "frame": 95, "click_on": 37, "mouse_down": false}
+    ]
+  }
+}

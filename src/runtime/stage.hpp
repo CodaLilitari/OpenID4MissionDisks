@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -19,6 +20,7 @@ struct SpriteRect {
 };
 
 struct RuntimeSprite {
+    bool operator==(const RuntimeSprite&) const = default;
     bool puppet = false;
     bool visible = true;
     uint8_t spriteType = 0;
@@ -65,7 +67,7 @@ public:
     bool within(int chA, int chB) const;
 
     // Render all visible sprites into the 0xAARRGGBB framebuffer
-    void render(const std::unordered_map<int, std::string>& fieldTexts);
+    void render(const std::unordered_map<int, std::string>& fieldTexts, bool repeatedUpdate = false);
 
     int width() const { return width_; }
     int height() const { return height_; }
@@ -76,6 +78,7 @@ public:
     bool savePng(const std::string& path) const;
 
 private:
+    void advanceFilmLoop(RuntimeSprite& sp) const;
     void drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
                     const std::unordered_map<int, std::string>& fieldTexts, int depth);
     void drawBitmap(const BitmapData& bm, const RuntimeSprite& sp, int dstX, int dstY, int dstW, int dstH);
@@ -89,7 +92,15 @@ private:
     int height_ = 480;
     uint8_t stageColor_ = 255;
     int paletteId_ = -1;
-    RuntimeSprite sprites_[48];
+    std::array<RuntimeSprite, 48> sprites_;
+    struct LayerCache {
+        int layers = -1; // negative without a prior update, zero without saved pixels
+        int palette = -1;
+        uint8_t color = 0;
+        std::array<RuntimeSprite, 48> sprites;
+        std::unordered_map<int, std::string> fields;
+        std::vector<uint32_t> pixels;
+    } cache_;
     std::vector<uint32_t> fb_;
     std::vector<uint32_t> trailsFb_;
     bool hasTrails_ = false;

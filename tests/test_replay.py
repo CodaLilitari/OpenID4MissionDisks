@@ -61,12 +61,38 @@ class TestReplay(unittest.TestCase):
         sprite = struct.pack(">6BHhhhh4x", 0, 1, 0, 255, 0, 0, 1, 0, 0, 8, 8)
         self.disk.write_bytes(build_synthetic_d4_projector(chunks, first_sprite=sprite))
         black, white = b"\0\0\0\xff", b"\xff" * 4
-        even = (black + white * 3) * 2 + black * 632
-        odd = (white * 2 + black + white) * 2 + black * 632
+        odd = (black + white * 3) * 2 + black * 632
+        even = (white * 2 + black + white) * 2 + black * 632
         expected = (even + odd) * 4 + black * (472 * 640)
         with replay.Session(RUNNER, self.disk) as s:
-            self.assertEqual(s.state["different_pixels"], 48)
+            # The counter compares to the first pixel, which is now white.
+            self.assertEqual(s.state["different_pixels"], 640 * 480 - 48)
             self.assertEqual(s.state["frame_crc32"], zlib.crc32(expected))
+
+    def test_mouse_targets_under_decoration(self):
+        # Three overlapping rectangles. The lower one is interactive. A
+        # decorative channel must not intercept it, a second control must.
+        shape = struct.pack(">BBHhhhhH5B", 8, 0, 1, 0, 0, 16, 16, 1, 0, 255, 1, 0, 0)
+
+        def member(spec, script=0):
+            return b"CASt", struct.pack(">HI", len(spec), 20) + spec + struct.pack(">16xI", script)
+
+        chunks = ((b"CAS*", struct.pack(">III", 9, 10, 11)), member(shape),
+                  member(shape, 1), member(struct.pack(">BBH", 11, 0, 1), 1))
+
+        def sprite(slot=1, script=0, flags=0):
+            return struct.pack(">6BHhhhhH2x", 0, 1, 0, 255, flags, 0, slot, 10, 10, 16, 16, script)
+
+        for upper, expected in [(sprite(), 1), (sprite(slot=2), 2),
+                                (sprite(script=3), 2), (sprite(flags=0x40), 2)]:
+            with self.subTest(upper=upper):
+                self.disk.write_bytes(build_scripted_projector(
+                    handlers=((b"mouseUp", b"\x01"),), cast_chunks=chunks,
+                    first_sprite=sprite(script=3) + upper + sprite()))
+                with replay.Session(RUNNER, self.disk) as session:
+                    self.assertEqual(session.send_input("down", 15, 15)["click_on"], expected)
+                    self.assertEqual(session.send_input("up", 15, 15)["handlers"], 2)
+                    self.assertEqual(session.send_input("click", 26, 26)["click_on"], 0)
 
     def test_score_wait_requires_a_new_press_for_each_card(self):
         self.disk.write_bytes(build_synthetic_d4_projector(tempos=(4, 128, 0, 128, 30, 0)))
@@ -236,6 +262,7 @@ class TestReplay(unittest.TestCase):
         self.cli(*args, expected=1)
         self.cli("record", self.disk, self.disk.with_suffix(".id4trace"), "--frames", "1", expected=1)
         trace = replay.read_json(path)
+        self.assertEqual(path.read_bytes(), (json.dumps(trace, separators=(",", ":")) + "\n").encode())
         self.assertEqual(trace["events"], self.events)
         trace["states"][-1]["frame_crc32"] ^= 1
         path.write_text(json.dumps(trace), encoding="utf-8")

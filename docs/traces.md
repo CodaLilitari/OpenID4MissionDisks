@@ -10,11 +10,11 @@ python3 tools/id4_replay.py --runner "$B/id4_headless" record "$D/steve.exe" "$R
 python3 tools/id4_replay.py --runner "$B/id4_headless_static" compare "$D/steve.exe" "$R/steve-cockpit.id4trace"
 ```
 
-The [cockpit route](../tests/inputs/steve-cockpit.json) advances the three opening cards, then reuses the four clicks from [the original input file](../tests/inputs/steve.json). Running that file unchanged now spends its first three presses on the cards. For a sustained press or a drag, substitute [steve-hold.json](../tests/inputs/steve-hold.json) or [steve-drag.json](../tests/inputs/steve-drag.json) and use a fresh trace name. See the [Win16 comparison](disk5-reference.md) for the event landmarks.
+The [cockpit route](../tests/inputs/steve-cockpit.json) advances the three opening cards, then reuses the four clicks from [the original input file](../tests/inputs/steve.json). Running that file unchanged now spends its first three presses on the cards. For a sustained press or a drag, substitute [steve-hold.json](../tests/inputs/steve-hold.json) or [steve-drag.json](../tests/inputs/steve-drag.json) and use a fresh trace name. See the [Windows comparison](windows-reference.md) for the event landmarks.
 
 An input is a JSON object such as `{"tick":122,"action":"down","x":582,"y":63}`. Supply an array. Events run in list order within each tick, immediately before that numbered step. Tick zero captures the result of `startMovie`. The default seed is `490740118`, applied once before startup. Use `--seed` on record for another positive 32-bit seed. A replay never restores random state between steps.
 
-The trace identifies the complete source file by SHA-1. A mismatched projector or malformed trace is an error. A valid comparison returns `matched`, the length of the matching prefix, and either `null` or the first differing tick, field and values. For a successful cross-mode check also verify `source_mode`, `mode`, `static_fns` and `static_calls`. A dynamic fallback can reproduce the same observations.
+The trace uses compact UTF-8 JSON and one final LF on both systems. Readers also accept older CRLF files. The trace identifies the complete source file by SHA-1. A mismatched projector or malformed trace is an error. A valid comparison returns `matched`, the length of the matching prefix, and either `null` or the first differing tick, field and values. For a successful cross-mode check also verify `source_mode`, `mode`, `static_fns` and `static_calls`. A dynamic fallback can reproduce the same observations.
 
 ## Check all eleven disks
 
@@ -23,6 +23,8 @@ python3 tools/id4_verify.py verify "$D" --require-all --json
 python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --trace-dir "$R" --frames 120
 mkdir "$R/advanced"
 python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --trace-dir "$R/advanced" --frames 120 --advance-waits
+mkdir "$R/controls"
+python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --trace-dir "$R/controls" --interactions
 ```
 
 By default a sweep sends no input. With `--advance-waits`, the interpreter records a center click just before the next step whenever a card is waiting. The compiled run replays that exact input list. Each disk's `wait_clicks` lists the event ticks. This lets the check reach more handlers without silently skipping input waits in the player.
@@ -30,6 +32,55 @@ By default a sweep sends no input. With `--advance-waits`, the interpreter recor
 The sweep requires all eleven distinct verified inputs. Each disk must use both requested modes, match from startup through the last step, register the cataloged handler count and exercise compiled handlers with no fallback calls. A completely uniform run, loop-limit hit, unknown instruction or unresolved external call also fails the check. A uniform individual frame is allowed. `--trace-dir` is optional. Output files must be new.
 
 Replay CLI status is 0 for success, 1 for input or runner errors and 2 for a completed difference or failed sweep. Argument syntax errors also use 2 and print usage on stderr. Inspect the JSON result.
+
+With `--interactions`, each disk uses a [fixed route](../tests/inputs/interaction-routes.json) at seed `490740118`. Omit `--frames` and `--advance-waits`. Each press must select the expected channel and have a checked release. A wrong target fails the sweep even if both modes miss in the same way. `first_difference` compares the players. `checkpoint_difference` compares the interpreter to the route. Each reports the first affected tick, field and values. Check `ok` as well as `matched`.
+
+The per-disk `frames` counts vary in this mode, so the top-level `frames` is null. The top-level `total_steps`, `events` and `checkpoints` give the totals. For example, to investigate the first fighter independently, use `record "$D/alien_f.exe" "$R/alien.id4trace" --frames 149 --events tests/inputs/fighters-controls.json` with the runner from the first example. Disk 9 shares that event file but needs its own recording.
+
+### Verified observations
+
+The [catalog](../data/known-files.json) binds each disk number and slug to its full input hashes. Linux x86-64 and Windows x64 compared interpreted and AOT runs using the same 11 inputs. Distinct handlers are counted once per disk in each sweep. Do not add the rows together for coverage.
+
+| Sweep | Matched steps | Nonuniform steps | Handler calls | Distinct handlers |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 1,320 | 1,300 | 842 | 48 / 927 |
+| 13 recorded wait presses | 1,320 | 1,270 | 948 | 70 / 927 |
+| 61 events, 60 control checkpoints | 2,331 | 2,281 | 1,912 | 131 / 927 |
+
+All compiled calls in these sweeps used translated handlers. Neither mode reported a loop-limit hit, unknown instruction or unresolved call. The [original-player observations](windows-reference.md) are a separate test. The 33 recordings from the three sweeps were byte-identical across Linux x86-64, Windows x64 with MSVC and Windows x64 with MinGW-w64.
+
+The cross-platform control check used 30 recordings. These cover 11 idle runs, five additional runs with recorded wait presses, the four 176-step Disk 5 variants and the ten other control routes. The Disk 5 cockpit recording already belongs to both sets. Each mode on each system compared all 4,779 steps through plain JSON and again through MCP. Each pass had 3,001 handler calls. In a separate live session a failed load and a comparison with a deliberate checksum difference at tick 165 left the held note and live tick intact.
+
+### Regression hashes
+
+Before replacing any [baseline digest](../tests/inputs/headless-v1.json), the `fdfe016` player reproduced all 20 prior digests with the existing seed and inputs. Seven stayed identical. Of the 2,624 steps, 977 changed `frame_crc32` and 964 changed `different_pixels`. No other observation fields changed. This rebaseline covers stage-relative patterns and borders, animated and scaled film loops, bitmap sampling and indexed additive ink. It does not imply that every changed pixel has been independently validated.
+
+| First changed tick | Recording |
+| ---: | --- |
+| 2 | `science` |
+| 3 | `supreme` |
+| 4 | `alien_f`, `f18` |
+| 8 | `prez` |
+| 23 | `bomber-advance` |
+| 24 | `steve-advance` |
+| 44 | `steve-cockpit`, `steve-drag`, `steve-hold` |
+| 79 | `area51-advance` |
+| 98 | `warrior-advance` |
+| 154 | `steve-input` |
+
+The subsequent correction to one-bit matte ink did not change any of those 20 digests. Relative to the first pass over the ten new control routes, it changed 212 frame checksums across Disks 3, 6, 8, 9 and 10. Only Disk 3 also changed the count of differing pixels, at 61 steps. Input, score positions, sound IDs and handler observations were unchanged. The new Disk 3 checkpoint at tick 137 uses the corrected frame.
+
+A final comparison against that pass isolated the [rounded fills and lines](windows-reference.md#disk-7-display-and-cursor). It changed only rendering observations on the idle Disk 7 recording and the Disk 1 and Disk 7 controls. The table above describes the net difference from `fdfe016`. The tests now compare the full Disk 7 interior on both sides of the press.
+
+### Original-player tests
+
+`ID4_POWERDS_DIR="$D" make BUILD_DIR="$B" test` runs the synthetic stage checks and supplies the in-memory stage test executable to the optional real-file tests. The original RGB tests require Pillow. To exercise both the compiled headless runner and the compiled stage test on Linux, use the following command.
+
+```sh
+make BUILD_DIR="$B" DISKS_DIR="$D" test-reference-static
+```
+
+For a Windows host, cross-build `win64-stage-tests` alongside `win64` and `win64-headless-static` with the same `DISKS_DIR`. Set `ID4_POWERDS_DIR` to the local input folder. Set `ID4_HEADLESS` and `ID4_STAGE_TEST` to the paths to `id4_headless.exe` and `stage_test.exe`, then run `python -B -m unittest discover -s tests -p "test_*reference.py" -v`. Repeat with `id4_headless_static.exe` and `stage_test_static.exe`. The compiled stage test fails on fallback. Check for skipped tests when the stage binary, Pillow or inputs are absent. No stored screenshots are needed.
 
 ## Read the observations
 

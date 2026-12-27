@@ -34,8 +34,9 @@ def build_synthetic_d4_projector(extra_chunks: tuple[tuple[bytes, bytes], ...] =
 
     vwsc = bytearray(20)
     if first_sprite:
-        assert len(first_sprite) == 20
-        vwsc += struct.pack(">HHH", 26, 20, 40) + first_sprite
+        # Each consecutive 20-byte channel is a sprite in the initial score frame.
+        assert len(first_sprite) % 20 == 0 and len(first_sprite) <= 48 * 20
+        vwsc += struct.pack(">HHH", 6 + len(first_sprite), len(first_sprite), 40) + first_sprite
     for tempo in tempos:
         # Patch the tempo byte and clear the transition type in the main channel.
         vwsc += struct.pack(">HHHBB", 8, 2, 4, tempo, 0)
@@ -90,7 +91,8 @@ def build_synthetic_d4_projector(extra_chunks: tuple[tuple[bytes, bytes], ...] =
 
 def build_scripted_projector(bytecode: bytes = b"\x03\x01", *,
                              handlers: tuple[tuple[bytes, bytes], ...] = (),
-                             tempos: tuple[int, ...] = ()) -> bytes:
+                             tempos: tuple[int, ...] = (), first_sprite: bytes = b"",
+                             cast_chunks: tuple[tuple[bytes, bytes], ...] = ()) -> bytes:
     """One movie script, returning zero from startMovie by default. No retail data."""
     lctx = bytearray(44)
     struct.pack_into(">I", lctx, 8, 1)
@@ -107,7 +109,7 @@ def build_scripted_projector(bytecode: bytes = b"\x03\x01", *,
         lscr += code
     return build_synthetic_d4_projector((
         (b"Lctx", bytes(lctx)), (b"Lnam", lnam), (b"Lscr", bytes(lscr))
-    ), tempos=tempos)
+    ) + cast_chunks, tempos=tempos, first_sprite=first_sprite)
 
 
 def build_polling_projector() -> bytes:

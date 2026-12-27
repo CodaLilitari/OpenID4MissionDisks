@@ -1,0 +1,6 @@
+[
+  {"tick": 45, "action": "click", "x": 320, "y": 240},
+  {"tick": 131, "action": "move", "x": 238, "y": 467},
+  {"tick": 133, "action": "down", "x": 238, "y": 467},
+  {"tick": 136, "action": "up", "x": 238, "y": 467}
+]

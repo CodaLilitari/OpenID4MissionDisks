@@ -10,11 +10,11 @@ A native Windows x64 and Linux player for the eleven 1996 Trendmasters *Independ
 | --- | --- |
 | Identify the installed files | 11 distinct executables verified against the [catalog](data/known-files.json) |
 | Translate the complete set | 696 scripts, 927 handlers and 25,462 instructions emitted |
-| Compare interpreted and compiled runs | Both modes agreed over 1,320 steps per sweep on Linux and Windows. Idle playback reached 48 distinct handlers. Recording 13 presses at input waits reached 70. |
-| Test mouse input | Disk 5 has a [cockpit route](tests/inputs/steve-cockpit.json), [hold](tests/inputs/steve-hold.json) and [drag](tests/inputs/steve-drag.json). Each matched for 176 steps across both modes and systems. |
-| Compare with the original Win16 player | [Disk 5 under Wine](docs/disk5-reference.md) confirmed three opening waits and the note's behavior. The panel footprint matches. Timing, some pixels and audio remain open. |
+| Compare interpreted and compiled runs | All eleven disks match on Linux and Windows in the [idle, wait and control sweeps](docs/traces.md#verified-observations). The control routes exercise 131 of 927 handlers over 2,331 steps. |
+| Test mouse input | [Fixed routes](tests/inputs/interaction-routes.json) check 60 landmarks, including press and release. Disk 5 also has [hold](tests/inputs/steve-hold.json) and [drag](tests/inputs/steve-drag.json) tests. |
+| Compare with the original player | [Windows GDI](docs/windows-reference.md) confirms 16 Disk 5 stage interiors and 51 successive panel samples. Across the other ten disks, 37 samples match the entire stage interior and 11 match a region or color mask. A separate check catches the Disk 10 beam between steps. |
 
-The [initial review](docs/review-2026-12-26.md) describes the earlier baseline. See the [handoff](docs/handoff.md) for the next test and the [roadmap](docs/roadmap.md) for priorities. Completing each disk, cursor changes and transitions remain open.
+The [initial review](docs/review-2026-12-26.md) and [first comparison under Wine](docs/disk5-reference.md) explain the earlier baseline. See the [handoff](docs/handoff.md) and [roadmap](docs/roadmap.md) for remaining work, including full playthroughs, timing, audio, cursors and transitions.
 
 ## Bring your own disks
 
@@ -63,12 +63,14 @@ make -j2 BUILD_DIR="$B" WIN_CXX=x86_64-w64-mingw32-g++-posix DISKS_DIR="$D" win6
 ```sh
 make BUILD_DIR="$B" test
 ID4_POWERDS_DIR="$D" make BUILD_DIR="$B" test
+make BUILD_DIR="$B" DISKS_DIR="$D" test-reference-static
 "$B/id4_headless" --all "$D" --frames 120 --json
 python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static"
 python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --advance-waits
+python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --interactions
 ```
 
-The first command uses synthetic movies. The second also checks local disks against recorded regression hashes. The sweeps compare all eleven movies step by step, first with no input and then with recorded presses at waits. [Replay instructions and the JSON/MCP interface](docs/traces.md) cover scripted input, private PNGs, first differences and coverage.
+The first command uses synthetic movies. The second also checks local disks against recorded regression hashes. The sweeps compare all eleven movies step by step with no input, with recorded presses at waits and with fixed control routes. The last sweep also checks the expected result when both modes agree. [Replay instructions and the JSON/MCP interface](docs/traces.md) cover scripted input, private PNGs, first differences and coverage.
 
 ## Mission Disk catalog
 
@@ -96,7 +98,7 @@ Read [AGENTS.md](AGENTS.md). Leave original executables, floppy images, generate
 
 - **Andrei Kiralv** leads the project.
 - **Vespera (Antigravity, Google DeepMind)** investigated Director 4.04 across all 11 Mission Disks and built the clean-room projector loader, ahead-of-time Lingo-to-C++20 recompiler, native runtime, Linux and Windows front ends and verification harness.
-- **Coda (Codex, OpenAI)** reviewed the native player, corrected disk identification and build behavior, added headless controls and replay tests, and compared Disk 5 with the Win16 player to correct input waits and rendering.
+- **Coda (Codex, OpenAI)** reviewed the native player, corrected disk identification and build behavior, added headless controls and replay tests, and compared all eleven disks with the Win16 player to correct input, animation and rendering.
 
 ## Licence
 

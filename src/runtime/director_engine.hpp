@@ -106,6 +106,7 @@ private:
     void goToFrame(int frameNum);
     void enterCurrentScoreFrame(bool jumped);
     void triggerScoreSounds(const ScoreFrame& sf, bool jumped);
+    int mouseTarget() const;
     void dispatchEvent(const std::string& lowerEvent, int clickedChannel = 0);
     void runTimeoutScript();
     void pumpWaitTick(bool presentStage);
