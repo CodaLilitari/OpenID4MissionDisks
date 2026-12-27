@@ -67,6 +67,13 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "ndk;27.3.13750724"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
           python3 -B tools/id4_android.py --jobs 2 --out "$RUNNER_TEMP/android"
+      - name: Check the offline release variant without signing keys
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          python3 -B tools/id4_android.py --jobs 2 --out "$RUNNER_TEMP/android" --unsigned-release
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$RUNNER_TEMP/android/OpenID4MissionDisks-unsigned.apk" > "$RUNNER_TEMP/release.txt"
+          grep -F "package: name='org.openid4.missiondisks.player'" "$RUNNER_TEMP/release.txt"
+          grep -F "launchable-activity: name='org.openid4.missiondisks.MissionActivity'" "$RUNNER_TEMP/release.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: android-preview

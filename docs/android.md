@@ -1,11 +1,13 @@
 # OpenID4 Mission Disks on Android
 
-Install `OpenID4MissionDisks.apk` on an Android 8.0 or newer device. The local build supports ARM64, 32-bit ARMv7 and x86-64. It runs the same Director interpreter as the desktop player. It includes no game programs, artwork, sounds or translated scripts.
+[Download OpenID4 Player v0.3.0 · APK](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-android.apk) for Android 8.0 or newer. The app supports ARM64, 32-bit ARMv7 and x86-64. It runs the same Director interpreter as the desktop player. It includes no game programs, artwork, sounds or translated scripts.
+
+**Already have a development build?** The signed release appears as **OpenID4 Player** (`org.openid4.missiondisks.player`). It can coexist with **OpenID4 Mission Disks** (`org.openid4.missiondisks`). Each app keeps a separate private library. Select your own originals once in the release. You can keep your existing installation.
 
 ## Add your disks
 
 1. Copy your own installed `POWERDS` folder to the device. One disk is enough. To start with Disk 5, copy just `steve.exe`. Keep the original installation.
-2. Launch **OpenID4 Mission Disks**. Optional upgrades appear under **Picture & sound**. Choose them before importing to build them during setup. Tap **Open folder** and select the folder containing the executables. The player looks for [catalog names](../data/known-files.json) directly inside it, ignoring letter case. It skips subfolders.
+2. Launch **OpenID4 Player**. Optional upgrades appear under **Picture & sound**. Choose them before importing to build them during setup. Tap **Open folder** and select the folder containing the executables. The player looks for [catalog names](../data/known-files.json) directly inside it, ignoring letter case. It skips subfolders.
 3. If your provider blocks folder selection, tap **Add files** and select individual executables. This also works for renamed copies. A valid import leaves the original alone and enables **PLAY** on the matching card.
 
 <p align="center">
@@ -17,7 +19,7 @@ The [Android document picker](https://developer.android.com/guide/topics/provide
 
 After selection the player verifies each private copy, extracts the original bitmaps and sound, then builds the selected HD media. The progress line shows the current disk. All eleven projector copies use 19.3 MB, with about 94 MB for the decoded originals and 141 MB for both HD upgrades. Allow at least 300 MB free for a full first install. Keeping additional profiles or a custom pack uses more space. Clearing app data or uninstalling removes the private library. Keep your own originals. Progress in a mission stays in memory.
 
-The [Android preview](https://github.com/CodaLilitari/OpenID4MissionDisks/actions/workflows/ci.yml) from CI uses a new development signing key on each build. For repeatable upgrades, use the same private key and build directory as described below.
+For updates, use the [project releases](https://github.com/CodaLilitari/OpenID4MissionDisks/releases). The [CI previews](https://github.com/CodaLilitari/OpenID4MissionDisks/actions/workflows/ci.yml) use a new development signing key on each build.
 
 ## Picture and sound
 
@@ -67,6 +69,10 @@ make android BUILD_DIR="$B"
 The first target uses a Linux JVM with JNI checking and synthetic input. It needs no Android SDK. For a private run, repeat with `ID4_POWERDS_DIR=/path/to/POWERDS` in the environment. This checks the available catalog files, startup, shutdown and the Disk 5 route if present. The test uses the Linux build of the bridge. It cannot exercise the Android window or audio device.
 
 The second target uses the SDK and NDK directly. It builds the three shared libraries with [16 KB load alignment](https://developer.android.com/guide/practices/page-sizes), packages only the allowed files, then checks the signature, archive contents and ZIP alignment. The output is `$B/android/OpenID4MissionDisks.apk`. The external `local-debug.jks` is a **development key** with standard debug credentials. Keep it private and reuse that build directory for upgrades. A build signed with another key cannot replace this installation directly. Never publish this key or sign a release with it.
+
+### Packaging a release
+
+Use `python3 -B tools/id4_android.py --out "$B/android-release" --unsigned-release` to produce `OpenID4MissionDisks-unsigned.apk` for offline signing. This path uses the public application ID and never reads the development keystore. The Java and native player code are shared. For every update increase the version code in the source manifest and set the release version name in the packaging script. Verify the final APK with `apksigner verify --verbose --print-certs` before distribution. See [Android app signing](https://developer.android.com/studio/publish/app-signing).
 
 ## Checks and limits
 

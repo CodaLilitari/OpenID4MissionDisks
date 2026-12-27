@@ -1,30 +1,51 @@
 # OpenID4MissionDisks
 
-Play the eleven 1996 Trendmasters *Independence Day* Mission Disks on **Windows x64, Linux or Android**. Bring your own `POWERDS` folder or any one installed disk. The player reads the embedded Director 4.04 movie as data without starting the 16-bit program.
+Play the eleven 1996 Trendmasters *Independence Day* Mission Disks on **Windows, Linux or Android**. Bring your own installed `POWERDS` folder or just one disk EXE. The player reads the embedded Director movie as data. It never runs the 16-bit program.
 
-**Early preview.** The default player interprets the movie’s Lingo bytecode. On Windows and Linux, an optional ahead-of-time (AOT) build translates the scripts from your files to C++20. Both use the same score, stage and audio code.
+## Download v0.3.0
+
+- **[Windows x64 · ZIP](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-windows-x64.zip)** — Extract the folder and open `OpenID4MissionDisks.exe`.
+- **[Linux x64 · tar.gz](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-linux-x64.tar.gz)** — Extract the archive and run `./OpenID4MissionDisks`. Requires SDL2 and GTK 3.
+- **[Android 8.0+ · APK](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-android.apk)** — Install **OpenID4 Player**. Includes ARM64, ARMv7 and x86-64. [Android guide](docs/android.md)
+
+**[Download all HD recipes · ZIP](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-HD-recipes.zip)** or pick [Textures](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Textures.id4recipe), [Sound](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Sound.id4recipe) or [Complete](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Complete.id4recipe). The same recipes are built into the players. All artwork and sound come from your own disks.
+
+[Release notes](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/tag/v0.3.0) · [SHA-256 checksums](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/SHA256SUMS) · [Screenshots](#screenshots)
+
+**Early preview.** All eleven disks have been exercised. Full playthroughs, some visual effects and physical Android devices still need testing.
 
 ## First launch
 
-Open the player and choose **POWERDS** or a single installed EXE. The player verifies the original, saves a private copy and extracts the artwork and sound on your device. One disk is enough. You can add more later.
+1. **Choose originals.** Select your installed `POWERDS` folder or individual EXEs. The player verifies each disk, saves a private copy and extracts the artwork and sound locally. You can add more disks later.
+2. **Choose upgrades.** Both switches start off. Enable 2× textures, 48 kHz sound or both. Allow about 300 MB for all eleven disks with both upgrades. [How recipes and storage work](packs/README.md)
+3. **Open the library.** On desktop, click **Prepare library**, then **Open library**. Press **U** in the hub to return to setup. On Android, choose **Picture & sound** before **Open folder** or **Add files**. Preparation starts automatically.
+
+Pick a disk. Use a fresh click, tap or press of Space for each opening card.
+
+## Screenshots
+
+**Windows** · All eleven disks verified and both HD options enabled. [See the Linux setup screen with a recipe loaded](docs/screenshots/setup.png).
 
 <p align="center">
-  <a href="docs/screenshots/setup.png"><img src="docs/screenshots/setup.png" width="770" alt="Mission Disk setup with all eleven originals verified, HD textures and sound selected, and the Prepare library button"></a>
+  <a href="docs/screenshots/windows-ready.png"><img src="docs/screenshots/windows-ready.png" width="800" alt="Windows setup with all eleven disk indicators lit and the Open library button ready"></a>
 </p>
 
-**HD is optional.** Both switches start off. Choose either upgrade or load the [Textures](packs/HD-Textures.id4recipe), [Sound](packs/HD-Sound.id4recipe) or [Complete](packs/HD-Complete.id4recipe) recipe. Each [recipe](packs/README.md) is a small text file. It can build only the disks you supply. No artwork, recordings or game code are in the recipes.
-
-- **Windows and Linux** — Select **Prepare library**, then **Open library**. Use **Setup** or **U** in the hub to add disks or change the saved defaults.
-- **Android** — Choose **Picture & sound** first if you want HD. Tap **Open folder** or **Add files**. Preparation runs automatically after import.
+**Linux** · The desktop library with Disk 5 selected and original picture and sound.
 
 <p align="center">
-  <a href="docs/screenshots/linux-hub.png"><img src="docs/screenshots/linux-hub.png" width="512" alt="Linux hub showing all eleven disks ready, with Captain Steve Hiller highlighted"></a>
-  <a href="docs/screenshots/android-library.png"><img src="docs/screenshots/android-library.png" width="249" alt="Android library with eleven verified disks, file import and picture and sound controls"></a>
+  <a href="docs/screenshots/linux-hub.png"><img src="docs/screenshots/linux-hub.png" width="640" alt="Linux player with all eleven disks ready and Captain Steve Hiller highlighted"></a>
 </p>
 
-*The Linux player and the [Android library](docs/android.md) after verifying all eleven disks. Select either screenshot for a full-size view.*
+**Android** · First launch and the library after importing the disks. Tap any screenshot to see it at full size.
+
+<p align="center">
+  <a href="docs/screenshots/android-setup.png"><img src="docs/screenshots/android-setup.png" width="300" alt="Android setup with the original presentation selected and controls to choose a folder or individual files"></a>
+  <a href="docs/screenshots/android-library.png"><img src="docs/screenshots/android-library.png" width="300" alt="Android library with eleven verified disks and the first five Play buttons in view"></a>
+</p>
 
 ## What works today
+
+The downloadable players interpret the movie’s Lingo bytecode. On Windows and Linux, an optional ahead-of-time (AOT) build translates the scripts from your files to C++20. Both modes use the same score, stage and audio code.
 
 | Check | Result |
 | --- | --- |
@@ -52,9 +73,9 @@ Verification accepts a valid subset. Add `--require-all --json` to require all e
 
 ### Play
 
-The [CI workflow](https://github.com/CodaLilitari/OpenID4MissionDisks/actions/workflows/ci.yml) produces downloadable previews. Open a successful run on `main` and look under **Artifacts** for **windows-x64**, **linux-x64** or **android-preview**. Sign in to GitHub to download. Extract the archive first. The Linux archive contains a tarball to preserve executable permissions. Linux players need SDL2 and GTK 3. Android previews use temporary development signatures, so builds from different runs can require a fresh install and reimport.
+Use the [release downloads](#download-v030) for regular play. The [CI workflow](https://github.com/CodaLilitari/OpenID4MissionDisks/actions/workflows/ci.yml) also produces development builds. Its Android preview installs separately from the release and uses a temporary signing key.
 
-On Android 8.0 or later, install the [local APK](docs/android.md), copy your files to the device and tap **Open folder** to select `POWERDS`. Or use **Add files** for individual disks. Tap a verified disk to play. **Pointer** lets you aim without clicking.
+On Android 8.0 or later, install the [Android player](docs/android.md), copy your files to the device and tap **Open folder** to select `POWERDS`. Or use **Add files** for individual disks. Tap a verified disk to play. **Pointer** lets you aim without clicking.
 
 On Windows, double-click `OpenID4MissionDisks.exe` for setup or the installed library. To play directly without making a library, pass a folder or one executable. You can also press **O** in the hub to open one file.
 

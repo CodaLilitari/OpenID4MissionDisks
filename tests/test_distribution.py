@@ -5,14 +5,34 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import id4_android
 import id4_dist
 
 
 class PreviewPackage(unittest.TestCase):
+    def test_public_apk_has_its_own_id_and_the_same_jni_activity(self):
+        android = "{http://schemas.android.com/apk/res/android}"
+        source = id4_android.ANDROID / "AndroidManifest.xml"
+        original = source.read_bytes()
+        dev = ET.fromstring(original)
+        with tempfile.TemporaryDirectory() as scratch:
+            path = id4_android.release_manifest(Path(scratch) / "AndroidManifest.xml")
+            player = ET.parse(path).getroot()
+        self.assertEqual(source.read_bytes(), original)
+        self.assertNotEqual(dev.get("package"), player.get("package"))
+        self.assertEqual(player.get("package"), "org.openid4.missiondisks.player")
+        self.assertEqual(player.get(android + "versionCode"), dev.get(android + "versionCode"))
+        self.assertRegex(player.get(android + "versionName"), r"^\d+\.\d+\.\d+$")
+        self.assertEqual(player.find("application").get(android + "label"), "OpenID4 Player")
+        self.assertEqual(player.find("application/activity").get(android + "name"),
+                         "org.openid4.missiondisks.MissionActivity")
+        self.assertEqual(player.findall("uses-permission"), [])
+
     def test_no_projectors_translations_or_generated_packs(self):
         with tempfile.TemporaryDirectory() as scratch:
             build = Path(scratch) / "build"

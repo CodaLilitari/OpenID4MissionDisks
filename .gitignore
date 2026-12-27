@@ -20,11 +20,14 @@
 *.png
 # Only reviewed, original player UI is allowed here.
 !docs/screenshots/setup.png
+!docs/screenshots/windows-ready.png
 !docs/screenshots/linux-hub.png
 !docs/screenshots/android-library.png
 !docs/screenshots/android-setup.png
 *.apk
 *.jks
+*.p12
+*.pfx
 *.keystore
 *.idsig
 *.id4trace

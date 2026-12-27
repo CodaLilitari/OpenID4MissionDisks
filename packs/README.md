@@ -2,6 +2,8 @@
 
 Bring the **installed EXE** for any disk you own, or your `POWERDS` folder. One disk is enough. The recipes work offline on Windows, Linux and Android. They contain transform names, sizes, disk fingerprints and output checks. Artwork, recordings and scripts come from your files.
 
+[All three recipes · ZIP](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-HD-recipes.zip) · [Complete](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Complete.id4recipe) · [Textures](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Textures.id4recipe) · [Sound](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Sound.id4recipe) · [Release checksums](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/SHA256SUMS)
+
 | Recipe | Picture | Sound |
 | --- | --- | --- |
 | [HD Complete](HD-Complete.id4recipe) | 2× | 48 kHz |
@@ -9,6 +11,8 @@ Bring the **installed EXE** for any disk you own, or your `POWERDS` folder. One 
 | [HD Sound](HD-Sound.id4recipe) | Original | 48 kHz |
 
 ## Use the setup screen
+
+[![Linux setup with eleven disks verified and the HD Complete recipe loaded](../docs/screenshots/setup.png)](../docs/screenshots/setup.png)
 
 1. Open **OpenID4MissionDisks**. On desktop, choose **Setup** or press **U** if the library is already open.
 2. Choose **HD textures**, **HD sound**, both or neither. The switches use the built-in versions of these recipes. You can also drop one `.id4recipe` onto the setup window, open it with **Choose files** or pass it to the player. You can change its choices before preparing the library.

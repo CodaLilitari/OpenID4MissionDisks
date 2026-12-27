@@ -12,7 +12,8 @@ PROGRAMS = ("OpenID4MissionDisks", "id4_headless", "id4_recomp")
 RECIPES = ("HD-Complete.id4recipe", "HD-Textures.id4recipe", "HD-Sound.id4recipe")
 FILES = ("README.md", "NOTICE", "LICENSE", "LICENSE-ADDENDUM.md",
          "packs/README.md", "docs/hd.md", "docs/android.md", "data/known-files.json",
-         "docs/screenshots/setup.png", "docs/screenshots/linux-hub.png",
+         "docs/screenshots/setup.png", "docs/screenshots/windows-ready.png",
+         "docs/screenshots/linux-hub.png",
          "docs/screenshots/android-library.png", "docs/screenshots/android-setup.png")
 
 
