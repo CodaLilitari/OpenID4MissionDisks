@@ -13,6 +13,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import id4_verify  # noqa: E402
 
 
+class TestTracker(unittest.TestCase):
+    def test_recomp_manifest_identifies_each_disk(self):
+        root = Path(__file__).resolve().parents[1]
+        data = json.loads((root / ".recomp.json").read_bytes())
+        self.assertEqual(data["$schema"], "https://recomp.fyi/schema/v1.json")
+        self.assertEqual(data["type"], "recomp")
+        self.assertTrue({"Windows", "Linux", "Android"}.issubset(data["targets"]))
+        known = id4_verify.load_known_files()["disks"]
+        self.assertCountEqual([entry["sha1"] for entry in data["original"]],
+                              [disk["sha1"] for disk in known])
+        for disk in known:
+            entry = next(item for item in data["original"] if item["sha1"] == disk["sha1"])
+            self.assertIn(disk["filename"], entry["revision"])
+
+
 class TestVerify(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

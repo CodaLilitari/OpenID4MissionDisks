@@ -16,3 +16,9 @@ Bundled as 3.5-inch floppies inside Trendmasters' 1996 *Independence Day* (ID4) 
 | 10 | `bomber.exe` | `id4p10` | Alien Bomber — *Blast a Major City* | 1,844,189 | 398 | 42 | 57 | 111 | 7 | 8 |
 | 11 | `area51.exe` | `id4p11` | Area 51 — *Launch an Attacker* | 1,776,077 | 1,656 | 57 | 64 | 112 | 15 | 5 |
 | | **Total** | | **All 11 Mission Disks** | **19,321,989** | **9,061** | **696** | **927** | **1,397** | **191** | **94** |
+
+## Recomp Board metadata
+
+The [project manifest](../.recomp.json) lists the eleven projectors as separate inputs for one player. Its `original` entries use full-file SHA-1 values from [the verification catalog](../data/known-files.json). Keep the executable names and hashes in sync when adding another pressing.
+
+The [v1 schema](https://recomp.fyi/schema/v1.json) uses `recomp` for the desktop Lingo recompiler. Android runs the interpreter. The [catalog check](../tests/test_verify.py) tests the type, targets and input list without a network request. A valid manifest does not establish a public listing.

@@ -1,19 +1,62 @@
 {
   "$schema": "https://recomp.fyi/schema/v1.json",
   "game": "iD4: Independence Day Mission Disks (1-11)",
-  "system": "Windows 3.1 / Macromedia Director 4.04",
-  "type": "recompilation",
-  "original": {
-    "revision": "Trendmasters 1996 Mission Disk 1 (supreme.exe, Director 4.04)",
-    "sha1": "e0a73663accc0181381b670611955201c7ea671f"
-  },
+  "system": "PC (Windows)",
+  "type": "recomp",
+  "original": [
+    {
+      "revision": "Trendmasters 1996 Mission Disk 1 (supreme.exe)",
+      "sha1": "e0a73663accc0181381b670611955201c7ea671f"
+    },
+    {
+      "revision": "Trendmasters 1996 Mission Disk 2 (science.exe)",
+      "sha1": "06c7557a7e74626326d316fa621dc0a9ec29e56c"
+    },
+    {
+      "revision": "Trendmasters 1996 Mission Disk 3 (warrior.exe)",
+      "sha1": "16201fb2ca2e2ca6c05343febc365cef4d750f54"
+    },
+    {
+      "revision": "Trendmasters 1996 Mission Disk 4 (nav.exe)",
+      "sha1": "b361c88f7f0ef9c83e7993ff41a6a869ed4eebea"
+    },
+    {
+      "revision": "Trendmasters 1996 Mission Disk 5 (steve.exe)",
+      "sha1": "98818b041dd108c7e46a9a97bce537fc6e0ebd3a"
+    },
+    {
+      "revision": "Trendmasters 1996 Mission Disk 6 (dave.exe)",
+      "sha1": "f1f23a0dcf81516edd2b62440e03a81d853b83c0"
+    },
+    {
+      "revision": "Trendmasters 1996 Mission Disk 7 (prez.exe)",
+      "sha1": "acf606dec77a04a4bfde92b1f4c21d0a15274f9e"
+    },
+    {
+      "revision": "Trendmasters 1996 Mission Disk 8 (alien_f.exe)",
+      "sha1": "21a3d851b49eae71afaab529a6d354708a8c78fb"
+    },
+    {
+      "revision": "Trendmasters 1996 Mission Disk 9 (f18.exe)",
+      "sha1": "7ea0939752e25f12e1749918f7b24e141e4e87f7"
+    },
+    {
+      "revision": "Trendmasters 1996 Mission Disk 10 (bomber.exe)",
+      "sha1": "9a7a85d90f4f63c06fe0ed8885932ae0a1c30690"
+    },
+    {
+      "revision": "Trendmasters 1996 Mission Disk 11 (area51.exe)",
+      "sha1": "527f8b9bd6f016c5811fb1f7465fd778820f6b08"
+    }
+  ],
   "project": "OpenID4MissionDisks",
   "status": "in-progress",
   "targets": [
     "Linux",
-    "Windows"
+    "Windows",
+    "Android"
   ],
-  "approach": "Clean-room Director 4.04 Win16 projector loader, ahead-of-time Lingo-to-C++20 static recompiler covering all 11 Mission Disks (696 scripts, 927 handlers, 25,462 instructions), and native Linux SDL2 / Windows x64 runtime.",
+  "approach": "Clean-room Director 4.04 runtime. The desktop recompiler translates Lingo bytecode to C++20. Windows and Linux also support interpreted play. Android uses the interpreter.",
   "maintainers": [
     {
       "name": "Andrei Kiralv",
@@ -30,5 +73,5 @@
       "url": "https://github.com/CodaLilitari/OpenID4MissionDisks/blob/main/docs/mission-disks.md"
     }
   ],
-  "notes": "The representative SHA-1 is for supreme.exe. See data/known-files.json for all eleven installed executables. Supply your own files. Game files and generated scripts stay local."
+  "notes": "Bring your own Win16 projectors. Each of the eleven Mission Disks works independently. See data/known-files.json for full identification. Early preview with incomplete playthrough coverage."
 }
