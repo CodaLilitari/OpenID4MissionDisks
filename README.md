@@ -2,17 +2,17 @@
 
 Play the eleven 1996 Trendmasters *Independence Day* Mission Disks on **Windows, Linux or Android**. Bring your own installed `POWERDS` folder or just one disk EXE. The player reads the embedded Director movie as data. It never runs the 16-bit program.
 
-## Download v0.3.0
+## Download v0.4.0
 
-- **[Windows x64 · ZIP](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-windows-x64.zip)** — Extract the folder and open `OpenID4MissionDisks.exe`.
-- **[Linux x64 · tar.gz](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-linux-x64.tar.gz)** — Extract the archive and run `./OpenID4MissionDisks`. Requires SDL2 and GTK 3.
-- **[Android 8.0+ · APK](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-android.apk)** — Install **OpenID4 Player**. Includes ARM64, ARMv7 and x86-64. [Android guide](docs/android.md)
+- **[Windows x64 · ZIP](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/OpenID4MissionDisks-0.4.0-windows-x64.zip)** — Extract the folder and open `OpenID4MissionDisks.exe`.
+- **[Linux x64 · tar.gz](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/OpenID4MissionDisks-0.4.0-linux-x64.tar.gz)** — Extract the archive and run `./OpenID4MissionDisks`. Requires SDL2 and GTK 3.
+- **[Android 8.0+ · APK](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/OpenID4MissionDisks-0.4.0-android.apk)** — Install **OpenID4 Player**. Includes ARM64, ARMv7 and x86-64. [Android guide](docs/android.md)
 
-**[Download all HD recipes · ZIP](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-HD-recipes.zip)** or pick [Textures](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Textures.id4recipe), [Sound](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Sound.id4recipe) or [Complete](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Complete.id4recipe). The same recipes are built into the players. All artwork and sound come from your own disks.
+**[Download all HD recipes · ZIP](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/OpenID4MissionDisks-0.4.0-HD-recipes.zip)** or pick [Textures](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/HD-Textures.id4recipe), [Sound](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/HD-Sound.id4recipe) or [Complete](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/HD-Complete.id4recipe). The same recipes are built into the players. All artwork and sound come from your own disks.
 
-[Release notes](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/tag/v0.3.0) · [SHA-256 checksums](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/SHA256SUMS) · [Screenshots](#screenshots)
+[Release notes](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/tag/v0.4.0) · [SHA-256 checksums](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/SHA256SUMS) · [Screenshots](#screenshots)
 
-**Early preview.** These downloads are v0.3.0. The development branch adds [complete mission and tour replays](docs/playthroughs.md). Some visual effects, original-player comparisons and physical Android devices still need testing.
+**What’s new in v0.4.0** — [Nine victories and two aircraft tours](docs/playthroughs.md) now reach the scripted exits in repeatable tests. This preview improves aiming, dragging, held controls and rendering. Timing, some Director effects and physical Android devices still need testing.
 
 ## First launch
 
@@ -74,7 +74,7 @@ Verification accepts a valid subset. Add `--require-all --json` to require all e
 
 ### Play
 
-Use the [release downloads](#download-v030) for regular play. The [CI workflow](https://github.com/CodaLilitari/OpenID4MissionDisks/actions/workflows/ci.yml) also produces development builds. Its Android preview installs separately from the release and uses a temporary signing key.
+Use the [release downloads](#download-v040) for regular play. The [CI workflow](https://github.com/CodaLilitari/OpenID4MissionDisks/actions/workflows/ci.yml) also produces development builds. Its Android preview installs separately from the release and uses a temporary signing key.
 
 On Android 8.0 or later, install the [Android player](docs/android.md), copy your files to the device and tap **Open folder** to select `POWERDS`. Or use **Add files** for individual disks. Tap a verified disk to play. **Pointer** lets you aim without clicking.
 

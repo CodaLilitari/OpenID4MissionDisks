@@ -2,7 +2,7 @@
 
 Bring the **installed EXE** for any disk you own, or your `POWERDS` folder. One disk is enough. The recipes work offline on Windows, Linux and Android. They contain transform names, sizes, disk fingerprints and output checks. Artwork, recordings and scripts come from your files.
 
-[All three recipes · ZIP](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-HD-recipes.zip) · [Complete](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Complete.id4recipe) · [Textures](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Textures.id4recipe) · [Sound](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/HD-Sound.id4recipe) · [Release checksums](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/SHA256SUMS)
+[All three recipes · ZIP](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/OpenID4MissionDisks-0.4.0-HD-recipes.zip) · [Complete](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/HD-Complete.id4recipe) · [Textures](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/HD-Textures.id4recipe) · [Sound](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/HD-Sound.id4recipe) · [Release checksums](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/SHA256SUMS)
 
 | Recipe | Picture | Sound |
 | --- | --- | --- |

@@ -44,7 +44,7 @@ def release_manifest(target):
     if name.startswith("."):
         activity.set(android + "name", manifest.get("package") + name)
     manifest.set("package", "org.openid4.missiondisks.player")
-    manifest.set(android + "versionName", "0.3.0")
+    manifest.set(android + "versionName", "0.4.0")
     application.set(android + "label", "OpenID4 Player")
     ET.register_namespace("android", android[1:-1])
     tree.write(target, encoding="utf-8", xml_declaration=True)

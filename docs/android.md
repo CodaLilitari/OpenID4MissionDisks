@@ -1,6 +1,8 @@
 # OpenID4 Mission Disks on Android
 
-[Download OpenID4 Player v0.3.0 · APK](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/OpenID4MissionDisks-0.3.0-android.apk) for Android 8.0 or newer. The app supports ARM64, 32-bit ARMv7 and x86-64. It runs the same Director interpreter as the desktop player. It includes no game programs, artwork, sounds or translated scripts.
+[Download OpenID4 Player v0.4.0 · APK](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.4.0/OpenID4MissionDisks-0.4.0-android.apk) for Android 8.0 or newer. The app supports ARM64, 32-bit ARMv7 and x86-64. It runs the same Director interpreter as the desktop player. It includes no game programs, artwork, sounds or translated scripts.
+
+**Updating OpenID4 Player?** Install the new release over the existing app to keep its private library. If Android reports a signing conflict, check the package and certificate before making any changes. Uninstalling erases the private library.
 
 **Already have a development build?** The signed release appears as **OpenID4 Player** (`org.openid4.missiondisks.player`). It can coexist with **OpenID4 Mission Disks** (`org.openid4.missiondisks`). Each app keeps a separate private library. Select your own originals once in the release. You can keep your existing installation.
 

@@ -1,6 +1,6 @@
 # Mission playthroughs
 
-The development build reaches the scripted exits on all eleven disks. Nine games have a victory route. Disks 8 and 9 are interactive aircraft viewers, so their routes finish a tour and confirm the exit. The [v0.3.0 downloads](../README.md#download-v030) predate these changes.
+[Version 0.4.0](../README.md#download-v040) reaches the scripted exits on all eleven disks. Nine games have a victory route. Disks 8 and 9 are interactive aircraft viewers, so their routes finish a tour and confirm the exit.
 
 Use the [mission sweep](traces.md#check-all-eleven-disks) with fresh external build and trace folders. It uses the catalog to identify the supplied copies and checks both execution modes. Each [route entry](../tests/inputs/mission-routes.json) specifies its [input file](../tests/inputs/missions), step count and expected observations. The events are mouse coordinates and button states. The routes need the original projectors.
 
