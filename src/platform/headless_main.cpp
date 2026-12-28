@@ -125,6 +125,9 @@ struct ControlPipe {
 // A Lingo handler polling the button can service this same pipe until the
 // client releases it. Keep the original handler on the stack in both modes.
 bool ControlPipe::next(bool inMouseHandler) {
+    const auto poll = [this] {
+        if (!next(true)) e.onMouseUp(e.mouseX(), e.mouseY());
+    };
     if (!std::cin) return false;
     if (e.quitRequested()) steps = 0;
     if (steps == 0) state(e);
@@ -159,9 +162,7 @@ bool ControlPipe::next(bool inMouseHandler) {
                 std::cout << "{\"error\":\"Release the held button first\"}" << std::endl;
                 continue;
             } else if (action == "down") {
-                e.setMouseWaitCallback([this] {
-                    if (!next(true)) e.onMouseUp(e.mouseX(), e.mouseY());
-                });
+                e.setMouseWaitCallback(poll);
                 e.onMouseDown(x, y);
                 e.setMouseWaitCallback({});
             } else {
@@ -175,8 +176,15 @@ bool ControlPipe::next(bool inMouseHandler) {
         state(e);
     }
     --steps;
-    if (inMouseHandler) e.stepMouseWait();
-    else e.stepFrame(e.framePeriodMs());
+    if (inMouseHandler) {
+        e.stepMouseWait();
+    } else {
+        // A separate down can also start a polling loop in a subsequent
+        // frame script. A click or double already supplied its release.
+        if (e.mouseDown()) e.setMouseWaitCallback(poll);
+        e.stepFrame(e.framePeriodMs());
+        e.setMouseWaitCallback({});
+    }
     return true;
 }
 

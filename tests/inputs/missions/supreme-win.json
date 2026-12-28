@@ -1,0 +1,20 @@
+[
+  {"tick": 121, "action": "move", "x": 130, "y": 117},
+  {"tick": 123, "action": "down", "x": 130, "y": 117},
+  {"tick": 126, "action": "up", "x": 130, "y": 117},
+  {"tick": 230, "action": "click", "x": 417, "y": 242},
+  {"tick": 261, "action": "move", "x": 228, "y": 279},
+  {"tick": 267, "action": "click", "x": 228, "y": 279},
+  {"tick": 272, "action": "move", "x": 149, "y": 251},
+  {"tick": 278, "action": "click", "x": 149, "y": 251},
+  {"tick": 283, "action": "move", "x": 228, "y": 447},
+  {"tick": 289, "action": "click", "x": 228, "y": 447},
+  {"tick": 369, "action": "click", "x": 209, "y": 169},
+  {"tick": 632, "action": "click", "x": 173, "y": 366},
+  {"tick": 712, "action": "click", "x": 173, "y": 366},
+  {"tick": 792, "action": "click", "x": 173, "y": 366},
+  {"tick": 872, "action": "click", "x": 173, "y": 366},
+  {"tick": 1047, "action": "click", "x": 570, "y": 435},
+  {"tick": 1064, "action": "click", "x": 320, "y": 240},
+  {"tick": 1095, "action": "click", "x": 320, "y": 240}
+]

@@ -35,6 +35,7 @@ def test(out, sources):
         catalog = json.loads((ROOT / "data/known-files.json").read_bytes())
         win = json.loads((ROOT / "tests/inputs/steve-windows.json").read_bytes())
         note = json.loads((ROOT / "tests/inputs/steve-win16.json").read_bytes())["note"]
+        missions = json.loads((ROOT / "tests/inputs/mission-windows.json").read_bytes())
         tested = 0
         for entry in catalog["disks"]:
             path = folder / entry["filename"]
@@ -44,8 +45,15 @@ def test(out, sources):
             if hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
                 raise SystemExit("Unrecognized input " + entry["filename"])
             print("Linux JVM, interpreter, disk", entry["disk"], entry["sha256"], flush=True)
-            run(*jvm, path, str(entry["disk"]), *win["cards_rgb_sha256"], ",".join(win["cockpit_rgb_sha256"]),
-                note["held_rgb_sha256"], ",".join(win["open_rgb_sha256"]), timeout=90)
+            samples = []
+            if entry["disk"] == 5:
+                samples = [*win["cards_rgb_sha256"], ",".join(win["cockpit_rgb_sha256"]),
+                           note["held_rgb_sha256"], ",".join(win["open_rgb_sha256"])]
+            elif entry["disk"] in (8, 9):
+                tour = missions[entry["slug"] + "-tour"]
+                by_tick = {s["tick"]: s["sha256"] for s in tour["samples"] if "rect" not in s}
+                samples = [by_tick[t] for t in (54, 141, 146, 153 if entry["disk"] == 8 else 154, 155)]
+            run(*jvm, path, str(entry["disk"]), *samples, timeout=90)
             with tempfile.TemporaryDirectory(dir=work) as private:
                 library = Path(private)
                 copy = library / "disks" / path.name

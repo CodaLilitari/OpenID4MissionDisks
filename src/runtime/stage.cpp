@@ -164,11 +164,80 @@ SpriteRect bitmapRect(const BitmapData& bm, const RuntimeSprite& sp) {
     return {x, y, x + w, y + h};
 }
 
+bool resizeLoop(const FilmLoopData& loop, const RuntimeSprite& sp) {
+    const int w = loop.right - loop.left, h = loop.bottom - loop.top;
+    return sp.stretch && w > 0 && h > 0 && sp.width > 0 && sp.height > 0 &&
+           (sp.width != w || sp.height != h);
+}
+
+// Use the same destination for Lingo bounds and the bitmap clip. A
+// scripted cast change can leave an unrelated size in the score channel.
+SpriteRect loopBounds(const FilmLoopData& loop, const RuntimeSprite& sp) {
+    if (!resizeLoop(loop, sp) && loop.right > loop.left && loop.bottom > loop.top) {
+        const int dx = sp.locH - (loop.left + loop.right) / 2;
+        const int dy = sp.locV - (loop.top + loop.bottom) / 2;
+        return {loop.left + dx, loop.top + dy, loop.right + dx, loop.bottom + dy};
+    }
+    const int w = std::max(1, sp.width), h = std::max(1, sp.height);
+    const int x = sp.locH - w / 2, y = sp.locV - h / 2;
+    return {x, y, x + w, y + h};
+}
+
+// The Windows chart drew plain ovals in solid ink, then tested pattern,
+// outline and phase independently. These are scanline insets of the
+// geometric primitive only. Other sizes use the analytical ellipse below.
+struct OvalSpan {
+    int first = 0;
+    int end = 0;
+    bool contains(int x) const { return x >= first && x < end; }
+};
+
+bool measuredOval(int w, int h) {
+    return (w == 181 && h == 176) ||
+           (h == w - 1 && (w == 28 || w == 26 || w == 24));
+}
+
+OvalSpan ovalSpan(int w, int h, int row) {
+    if (row < 0 || row >= h - 1 || !measuredOval(w, h)) return {};
+    if (w == 181) {
+        // Vertical symmetry about (h - 1)/2. Some horizontal spans
+        // include an extra pixel at the right. Keep both edges.
+        static constexpr uint8_t left[] = {
+            84, 77, 71, 65, 62, 59, 57, 55, 53, 51, 48, 46, 44, 42, 41, 40, 39, 37, 36, 34,
+            32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 23, 22, 21, 20, 19, 19, 18, 17, 16, 15,
+            15, 14, 14, 13, 12, 12, 11, 11, 10, 9, 9, 9, 8, 8, 8, 7, 7, 6, 6, 5,
+            4, 4, 4, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 1, 1, 1
+        };
+        static constexpr uint8_t right[] = {
+            84, 77, 71, 65, 62, 59, 57, 55, 53, 50, 48, 46, 44, 42, 40, 39, 38, 37, 35, 33,
+            32, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 19, 18, 17, 16, 15, 15,
+            14, 13, 13, 12, 12, 11, 10, 10, 9, 9, 8, 8, 8, 7, 7, 7, 6, 5, 5, 4,
+            4, 3, 3, 3, 3, 3, 3, 2, 2, 2, 1, 1, 1
+        };
+        const size_t y = std::min(row, h - 1 - row);
+        return {y < std::size(left) ? left[y] : 0, w - 1 - (y < std::size(right) ? right[y] : 0)};
+    }
+    // Here the two sides agree, but the upper and lower arcs differ.
+    static constexpr uint8_t width28[] = {
+        11, 8, 6, 5, 3, 3, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 3, 4, 5, 7, 10
+    };
+    static constexpr uint8_t width26[] = {
+        9, 7, 5, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 3, 3, 4, 6, 8
+    };
+    static constexpr uint8_t width24[] = {
+        8, 6, 5, 4, 2, 2, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 3, 4, 5, 8
+    };
+    const int inset = w == 28 ? width28[row] : w == 26 ? width26[row] : width24[row];
+    return {inset, w - 1 - inset};
+}
+
 struct BitmapAxis {
     int source, destination, bias;
+    int64_t advance = 0;
 
-    BitmapAxis(int src, int dst, int available, bool horizontal)
+    BitmapAxis(int src, int dst, int origin, int extent, bool horizontal)
         : source(src), destination(dst), bias(0) {
+        const int available = extent - origin;
         // The clipped end of a stretched bitmap maps to a whole source
         // pixel before resampling. This changes the repeated rows on Disk 11.
         if (available > 0 && available < dst) {
@@ -178,9 +247,15 @@ struct BitmapAxis {
         // The measured horizontal reduction rounds up. Vertical reduction
         // and enlargement use the lower source sample.
         if (horizontal && source > destination) bias = destination - 1;
+        // A 16.16 increment rounded up reproduces both advances in
+        // the 509-to-558 column title on Disk 2. Preserve the integer
+        // mapping for clipped images and offstage collision geometry.
+        if (horizontal && source < destination && origin >= 0 && available >= dst)
+            advance = (int64_t(source) * 65536 + destination - 1) / destination;
     }
 
     int sample(int i) const {
+        if (advance) return std::min(source - 1, int(i * advance / 65536));
         return source == destination ? i : int((int64_t(i) * source + bias) / destination);
     }
 
@@ -188,7 +263,7 @@ struct BitmapAxis {
     // Masks cannot change inside a run of repeated destination samples.
     int next(int i, int limit) const {
         if (source >= destination) return i + 1;
-        int64_t end = ((int64_t(sample(i)) + 1) * destination + source - 1) / source;
+        const int64_t end = firstPixel(sample(i) + 1);
         return int(std::min<int64_t>(end, limit));
     }
 
@@ -209,12 +284,19 @@ struct BitmapAxis {
         return first;
     }
 
+    int64_t firstPixel(int cell) const {
+        if (advance) {
+            if (cell >= source) return destination;
+            return (cell * 65536LL + advance - 1) / advance;
+        }
+        return (int64_t(cell) * destination + source - 1) / source;
+    }
+
     // Divide each run of repeated logical samples between the two HD
     // texels once. Tiling both texels per copy introduces thin stripes.
     std::array<int, 2> halves(int i, int cell) const {
         if (source >= destination) return {0, 1};
-        auto first = [&](int c) { return (int64_t(c) * destination + source - 1) / source; };
-        const int64_t half = first(cell) + first(cell + 1);
+        const int64_t half = firstPixel(cell) + firstPixel(cell + 1);
         return {2LL * i >= half, 2LL * i + 1 >= half};
     }
 };
@@ -235,8 +317,8 @@ struct SpriteCoverage {
 
     SpriteCoverage(const RuntimeSprite& sp, const CastMember* cm, SpriteRect r, int w, int h)
         : sprite(sp), bitmap(bitmapOf(cm)), rect(r),
-          cols(bitmap ? bitmap->width : 1, r.width(), w - r.left, true),
-          rows(bitmap ? bitmap->height : 1, r.height(), h - r.top, false) {}
+          cols(bitmap ? bitmap->width : 1, r.width(), r.left, w, true),
+          rows(bitmap ? bitmap->height : 1, r.height(), r.top, h, false) {}
 
     bool opaque(int x, int y) const {
         if (!bitmap) return true;
@@ -282,7 +364,7 @@ int quantize(int c) {
     return std::min(31, (c + 4) >> 3);
 }
 
-uint32_t nearestMacColor(int r, int g, int b) {
+uint8_t nearestMacIndex(int r, int g, int b) {
     // Every 5-bit triplet lies within three steps of a cube entry. Fill
     // only those neighborhoods, minimizing the largest channel error.
     // Earlier palette entries win ties, apart from the blue ramp below.
@@ -317,7 +399,7 @@ uint32_t nearestMacColor(int r, int g, int b) {
         return lut;
     }();
     const int index = (quantize(r) << 10) | (quantize(g) << 5) | quantize(b);
-    return getDirector4Palette(-1)[table[index]];
+    return table[index];
 }
 
 bool arithmeticInk(uint8_t ink) {
@@ -385,6 +467,7 @@ void Stage::reset(const MovieData* movie) {
     stageColor_ = movie ? movie->stageColor : 255;
     paletteId_ = movie ? movie->defaultPalette : -1;
     for (auto& sp : sprites_) sp = RuntimeSprite{};
+    scoreCast_.fill(0);
     fb_.assign(size_t(width_) * size_t(height_), 0xFF000000u);
     hd_.assign(movie && movie->hdTextures ? fb_.size() * 4 : 0, 0xFF000000u);
     trailsHd_.clear();
@@ -397,17 +480,27 @@ void Stage::applyScoreFrame(const ScoreFrame& frame, bool frameChanged) {
     if (frame.paletteId != 0) paletteId_ = frame.paletteId;
     for (int ch = 0; ch < 48; ++ch) {
         RuntimeSprite& dst = sprites_[ch];
+        const ScoreSprite& src = frame.channels[ch];
+        // The score supplies the channel's event script even when Lingo
+        // keeps the artwork and position under puppet control. A new scene
+        // can make a collected object draggable or retire its handler.
+        dst.scriptId = src.scriptId;
         if (dst.puppet) {
             // Script ownership preserves the transform and visibility. The
             // visible film loop still advances once per score transition.
             if (frameChanged && dst.visible) advanceFilmLoop(dst);
             continue;
         }
-        const ScoreSprite& src = frame.channels[ch];
-        bool sameCast = (dst.castId == src.castId && dst.spriteType == src.spriteType);
+        // A script can select a different member without taking control of
+        // the entire sprite. Keep that selection while the score animates
+        // the same member, including changes of ink, size or position.
+        const bool continuing = src.castId && scoreCast_[ch] == src.castId &&
+                                dst.spriteType == src.spriteType;
+        const uint16_t member = continuing ? dst.castId : src.castId;
+        const bool sameCast = dst.castId == member && dst.spriteType == src.spriteType;
+        scoreCast_[ch] = src.castId;
         dst.spriteType = src.spriteType;
-        dst.castId = src.castId;
-        dst.scriptId = src.scriptId;
+        dst.castId = member;
         dst.locH = src.locH;
         dst.locV = src.locV;
         dst.width = src.width;
@@ -451,6 +544,7 @@ const RuntimeSprite& Stage::sprite(int ch) const {
 
 void Stage::setPuppet(int ch, bool enable) {
     if (ch < 1 || ch > 48) return;
+    if (sprites_[ch - 1].puppet != enable) scoreCast_[ch - 1] = 0;
     sprites_[ch - 1].puppet = enable;
     if (!enable) {
         sprites_[ch - 1].constraint = 0;
@@ -468,15 +562,7 @@ SpriteRect Stage::spriteRect(int ch) const {
         return bitmapRect(cm->bitmap, sp);
     }
     if (cm && cm->type == CastType::FilmLoop) {
-        int flW = std::max<int>(1, cm->filmLoop.right - cm->filmLoop.left);
-        int flH = std::max<int>(1, cm->filmLoop.bottom - cm->filmLoop.top);
-        int w = (sp.width > 0) ? sp.width : flW;
-        int h = (sp.height > 0) ? sp.height : flH;
-        r.left = sp.locH - w / 2;
-        r.top = sp.locV - h / 2;
-        r.right = r.left + w;
-        r.bottom = r.top + h;
-        return r;
+        return loopBounds(cm->filmLoop, sp);
     }
     if (sp.width > 0 && sp.height > 0) {
         // Shapes and text sprites in Director 4 store top-left at (locH, locV)
@@ -496,6 +582,20 @@ SpriteRect Stage::spriteRect(int ch) const {
         return r;
     }
     return r;
+}
+
+void Stage::setSpriteLocation(int ch, int x, int y) {
+    if (ch < 1 || ch > 48) return;
+    RuntimeSprite& sp = sprites_[ch - 1];
+    // Both dragging and scripted locH/locV changes constrain the registration
+    // point. The far edges are reachable even though hit testing excludes them.
+    const SpriteRect bounds = spriteRect(sp.constraint);
+    if (!bounds.empty()) {
+        x = std::clamp(x, bounds.left, bounds.right);
+        y = std::clamp(y, bounds.top, bounds.bottom);
+    }
+    sp.locH = x;
+    sp.locV = y;
 }
 
 void Stage::setSpriteRect(int ch, int left, int top, int right, int bottom) {
@@ -520,11 +620,16 @@ void Stage::setSpriteRect(int ch, int left, int top, int right, int bottom) {
 }
 
 bool Stage::pointInSprite(int ch, int x, int y) const {
+    return ch >= 1 && ch <= 48 && sprites_[ch - 1].visible && rollOver(ch, x, y);
+}
+
+bool Stage::rollOver(int ch, int x, int y) const {
+    // An explicit channel can be an invisible hotspot. The score uses
+    // this test to reveal a separate, clickable sprite on Disk 1.
     if (ch < 1 || ch > 48 || !movie_) return false;
     const RuntimeSprite& sp = sprites_[ch - 1];
-    if (!sp.visible || (sp.spriteType == 0 && sp.castId == 0)) return false;
     SpriteRect r = spriteRect(ch);
-    if (r.empty() || x < r.left || x >= r.right || y < r.top || y >= r.bottom) return false;
+    if (!r.contains(x, y)) return false;
 
     if (sp.ink != 8 && sp.ink != 36) return true;
     return SpriteCoverage(sp, movie_->findCast(sp.castId), r, width_, height_).opaque(x, y);
@@ -539,7 +644,8 @@ int Stage::hitTest(int x, int y) const {
 
 bool Stage::intersects(int chA, int chB) const {
     if (chA < 1 || chA > 48 || chB < 1 || chB > 48) return false;
-    if (!sprites_[chA - 1].visible || !sprites_[chB - 1].visible) return false;
+    // Disk 2 tests the geometry of an empty slot before making it visible.
+    // Visibility still gates mouse targeting in pointInSprite.
     SpriteRect a = spriteRect(chA);
     SpriteRect b = spriteRect(chB);
     if (a.empty() || b.empty()) return false;
@@ -612,9 +718,24 @@ uint32_t Stage::composite(uint32_t dst, uint32_t srcRgb, uint8_t ink,
 
     int rr = sr, rg = sg, rb = sb;
     switch (ink) {
-        case 2: // reverse (XOR)
+        case 2: { // reverse
+            // Windows XORs the two system palette indices, not the RGB
+            // channels. Exact palette samples on the 2x surface follow suit.
+            if (paletteId_ != -7 && alpha255 == 255) {
+                const auto& palette = getDirector4Palette(-1);
+                const auto fore = nearestMacIndex(sr, sg, sb);
+                const auto back = nearestMacIndex(dr, dg, db);
+                if (indexed || (palette[fore] == (srcRgb & 0xffffffu) &&
+                                palette[back] == (dst & 0xffffffu))) {
+                    return 0xFF000000u | palette[fore ^ back];
+                }
+                // Off-palette HD colors have no original index. Keep their
+                // detail with a white source as identity and black as invert.
+                return 0xFF000000u | ((dst ^ srcRgb ^ 0xffffffu) & 0xffffffu);
+            }
             rr = sr ^ dr; rg = sg ^ dg; rb = sb ^ db;
             break;
+        }
         case 3: // ghost (paint white where src is dark)
             rr = std::max(dr, 255 - sr); rg = std::max(dg, 255 - sg); rb = std::max(db, 255 - sb);
             break;
@@ -653,7 +774,7 @@ uint32_t Stage::composite(uint32_t dst, uint32_t srcRgb, uint8_t ink,
     }
 
     if (indexed && alpha255 == 255 && arithmeticInk(ink)) {
-        return 0xFF000000u | nearestMacColor(rr, rg, rb);
+        return 0xFF000000u | getDirector4Palette(-1)[nearestMacIndex(rr, rg, rb)];
     }
     if (alpha255 < 255) {
         rr = (rr * alpha255 + dr * (255 - alpha255)) / 255;
@@ -664,7 +785,7 @@ uint32_t Stage::composite(uint32_t dst, uint32_t srcRgb, uint8_t ink,
 }
 
 void Stage::drawBitmap(const BitmapData& bm, const RuntimeSprite& sp, int dstX, int dstY,
-                       int dstW, int dstH, bool nested) {
+                       int dstW, int dstH, bool nested, SpriteRect clip) {
     if (bm.width <= 0 || bm.height <= 0 || dstW <= 0 || dstH <= 0 ||
         bm.pixels.size() < size_t(bm.width) * bm.height) return;
     // The original uses the exterior matte for addPin until the stretch
@@ -677,17 +798,18 @@ void Stage::drawBitmap(const BitmapData& bm, const RuntimeSprite& sp, int dstX, 
     uint32_t fgRgb = pal[sp.foreColor];
     uint32_t bgRgb = pal[sp.backColor];
 
-    int y0 = std::max(0, dstY);
-    int y1 = std::min(height_, dstY + dstH);
-    int x0 = std::max(0, dstX);
-    int x1 = std::min(width_, dstX + dstW);
+    const int y0 = std::max(clip.top, dstY);
+    const int y1 = std::min(clip.bottom, dstY + dstH);
+    const int x0 = std::max(clip.left, dstX);
+    const int x1 = std::min(clip.right, dstX + dstW);
 
     // The 2x colour map belongs to the default palette only. Revert to
     // live indices on palette changes. Original bits decide every mask.
-    const bool useTexture = !hd_.empty() && paletteId_ == movie_->defaultPalette &&
+    const bool reverseMask = paint == 2 && bm.bitDepth == 1 && paletteId_ != -7;
+    const bool useTexture = !reverseMask && !hd_.empty() && paletteId_ == movie_->defaultPalette &&
                             bm.hdPixels.size() == size_t(bm.width) * bm.height * 4;
-    const BitmapAxis columns(bm.width, dstW, width_ - dstX, true);
-    const BitmapAxis rows(bm.height, dstH, height_ - dstY, false);
+    const BitmapAxis columns(bm.width, dstW, dstX, width_, true);
+    const BitmapAxis rows(bm.height, dstH, dstY, height_, false);
     const bool enlarge = useTexture && (columns.source < columns.destination || rows.source < rows.destination);
     for (int py = y0; py < y1; ++py) {
         int sy = rows.sample(py - dstY);
@@ -702,7 +824,11 @@ void Stage::drawBitmap(const BitmapData& bm, const RuntimeSprite& sp, int dstX, 
             if (useMatte && pidx < bm.matteMask.size() && !bm.matteMask[pidx]) continue;
 
             uint32_t rgb = 0;
-            if (bm.bitDepth == 1) {
+            if (reverseMask) {
+                // In this ink a one-bit source is an untinted XOR mask.
+                if (!pval) continue;
+                rgb = pal[255];
+            } else if (bm.bitDepth == 1) {
                 if (pval == 0) {
                     // Matte ink already removed the exterior above. Enclosed
                     // zero bits carry the sprite's background color.
@@ -763,7 +889,10 @@ void Stage::drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, in
     const int border = std::max(0, int(sp.lineSize) - 1);
 
     // Shape ink 36 / 8 with pattern==0 or no-fill invisible hotspot shapes (used heavily as click targets!)
-    bool transparentBg = (sp.ink == 36 || sp.ink == 1 || sp.ink == 8);
+    const bool reverse = sp.ink == 2 && paletteId_ != -7;
+    if (reverse) fgRgb = pal[255];
+    const bool transparentBg = sp.ink == 36 || sp.ink == 1 || sp.ink == 8 || reverse ||
+                         (sp.ink == 38 && !sp.backColor);
     if (sh.shapeType == 4) {
         if (sp.ink == 36 && sp.foreColor == sp.backColor) return;
         // A one-pixel-wide cursor fills its score rectangle. Interpolating
@@ -796,10 +925,13 @@ void Stage::drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, in
     int y1 = std::min(height_, dstY + dstH);
     int x0 = std::max(0, dstX);
     int x1 = std::min(width_, dstX + dstW);
-    double rx = dstW * 0.5, ry = dstH * 0.5;
+    // For filled ovals Windows leaves the final row and column untouched.
+    // Pixel centers approximate the curve between the measured profiles.
+    const bool insetOval = sh.shapeType == 3 && sh.fill && border == 0 && dstW > 2 && dstH > 2;
+    const double rx = (dstW - int(insetOval)) * 0.5, ry = (dstH - int(insetOval)) * 0.5;
     double cx = dstX + rx, cy = dstY + ry;
 
-    // Stage-relative fill. Patterns 2, 3, 6 and 20 were measured on Windows.
+    // Stage-relative fill. Patterns 2, 3, 6, 7, 20, 24 and 45 were measured on Windows.
     // The other striped/stippled patterns are still approximations.
     auto patternBit = [](uint16_t patId, int x, int y) -> bool {
         int px = x & 7, py = y & 7;
@@ -811,8 +943,10 @@ void Stage::drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, in
             case 4: return ((px + py) & 1) == 0;                             // 50% checkerboard
             case 5: return ((px & 1) == 0) && ((py & 1) == 0);               // 25% foreground stipple
             case 6: return ((px + py) & 1) == 0;                             // 50%
-            case 7: return (py & 1) == 0;                                    // horizontal stripes
+            case 7: return (px & 1) != 0;                                    // odd stage columns
             case 20: return (py & 3) == 1;                                   // one row in four
+            case 24: return (py & 1) == 0;                                   // even stage rows
+            case 45: return (py & 2) == 0;                                   // two rows in four
             default: return ((px + py) & 1) == 0;                            // generic patterned fill
         }
     };
@@ -826,9 +960,24 @@ void Stage::drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, in
                              sp.foreColor != sp.backColor && sh.pattern >= 2 && sh.pattern <= 6;
     const bool roundedFill = sh.shapeType == 2 && sh.fill && border == 0 && sp.ink == 36 &&
                              dstW > 2 * upper[0] && dstH > int(upper.size() + lower.size());
+    const bool calibrated = sh.shapeType == 3 && sh.fill && sh.pattern != 0 &&
+                            measuredOval(dstW, dstH) &&
+                            (border == 0 || (border == 1 && measuredOval(dstW - 4, dstH - 4)));
+    const bool insetStroke = calibrated && border == 1 &&
+                             (sp.ink == 1 || sp.ink == 2 || sp.ink == 36 || sp.ink == 38);
     for (int py = y0; py < y1; ++py) {
         int left = x0, right = x1;
-        if (roundedFill) {
+        OvalSpan inner, core;
+        if (calibrated) {
+            const int y = py - dstY;
+            const auto outer = ovalSpan(dstW, dstH, y);
+            left = std::max(left, dstX + outer.first);
+            right = std::min(right, dstX + outer.end);
+            if (border) {
+                inner = ovalSpan(dstW - 2, dstH - 2, y - 1);
+                core = ovalSpan(dstW - 4, dstH - 4, y - 2);
+            }
+        } else if (roundedFill) {
             const int y = py - dstY;
             const int fromBottom = dstH - 2 - y;
             if (fromBottom < 0) continue;
@@ -841,7 +990,15 @@ void Stage::drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, in
         for (int px = left; px < right; ++px) {
             bool inside = true;
             bool onEdge = false;
-            if (sh.shapeType == 3) { // Oval
+            if (calibrated) {
+                const int x = px - dstX;
+                onEdge = border && !inner.contains(x - 1);
+                // The patterned fill and the inset outline are separate
+                // passes. Overlap reverses twice or subtracts twice.
+                if (insetStroke && !onEdge && !core.contains(x - 2)) {
+                    blendPixel(px, py, fgRgb, sp.ink, sp.blend);
+                }
+            } else if (sh.shapeType == 3) { // Oval
                 double dx = (px + 0.5 - cx) / std::max(1.0, rx);
                 double dy = (py + 0.5 - cy) / std::max(1.0, ry);
                 double d = dx * dx + dy * dy;
@@ -857,7 +1014,11 @@ void Stage::drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, in
                           py - dstY < border || dstY + dstH - 1 - py < border);
             }
             if (!inside) continue;
-            if (onEdge) {
+            if (sp.ink == 5) {
+                // Inverse transparency paints just the gaps between stripes.
+                if (!onEdge && sh.fill && sh.pattern && !patternBit(sh.pattern, px, py))
+                    blendPixel(px, py, fgRgb, 0, 0);
+            } else if (onEdge) {
                 blendPixel(px, py, fgRgb, sp.ink, sp.blend);
             } else if (sh.fill && sh.pattern != 0) {
                 bool fgBit = patternBit(sh.pattern, px, py);
@@ -872,7 +1033,7 @@ void Stage::drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, in
                     if (transparentBg) continue;
                     blendPixel(px, py, bgRgb, sp.ink, sp.blend);
                 } else {
-                    if (transparentBg && sp.foreColor == sp.backColor) continue;
+                    if (transparentBg && !reverse && sp.foreColor == sp.backColor) continue;
                     blendPixel(px, py, fgRgb, sp.ink, sp.blend);
                 }
             }
@@ -880,14 +1041,14 @@ void Stage::drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, in
     }
 }
 
-void Stage::drawText(const CastMember& cm, const std::string& txt, const RuntimeSprite& sp,
-                     int dstX, int dstY, int dstW, int dstH) {
-    if (txt.empty()) return;
+void Stage::drawText(const std::string& txt, const RuntimeSprite& sp, int dstX, int dstY) {
+    // A populated field can collapse to 1 x 0 between visible score spans.
+    // Preserve its contents without drawing a box or glyphs outside it.
+    const int w = sp.width, h = sp.height;
+    if (txt.empty() || w <= 0 || h <= 0) return;
     const auto& pal = getDirector4Palette(paletteId_);
     uint32_t fgRgb = pal[sp.foreColor];
     uint32_t bgRgb = pal[sp.backColor];
-    int w = (dstW > 0) ? dstW : std::max<int>(64, cm.text.width);
-    int h = (dstH > 0) ? dstH : std::max<int>(16, cm.text.height);
 
     // Draw background box only if ink is Copy (0)
     if (sp.ink == 0) {
@@ -907,7 +1068,7 @@ void Stage::drawText(const CastMember& cm, const std::string& txt, const Runtime
 }
 
 void Stage::drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
-                       const std::unordered_map<int, std::string>& fieldTexts, int depth) {
+                       const std::unordered_map<int, std::string>& fieldTexts, int depth, SpriteRect clip) {
     if (!movie_ || depth > 3 || !sp.visible) return;
     if (sp.spriteType == 0 && sp.castId == 0) return;
 
@@ -916,7 +1077,7 @@ void Stage::drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
 
     if (cm->type == CastType::Bitmap) {
         auto rect = bitmapRect(cm->bitmap, sp);
-        drawBitmap(cm->bitmap, sp, rect.left + offsetX, rect.top + offsetY, rect.width(), rect.height(), depth > 0);
+        drawBitmap(cm->bitmap, sp, rect.left + offsetX, rect.top + offsetY, rect.width(), rect.height(), depth > 0, clip);
     } else if (cm->type == CastType::Shape) {
         int w = (sp.width > 0) ? sp.width : (cm->shape.right - cm->shape.left);
         int h = (sp.height > 0) ? sp.height : (cm->shape.bottom - cm->shape.top);
@@ -924,7 +1085,7 @@ void Stage::drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
     } else if (cm->type == CastType::Text) {
         auto it = fieldTexts.find(cm->slot);
         const std::string& txt = (it != fieldTexts.end()) ? it->second : cm->text.text;
-        drawText(*cm, txt, sp, sp.locH + offsetX, sp.locV + offsetY, sp.width, sp.height);
+        drawText(txt, sp, sp.locH + offsetX, sp.locV + offsetY);
     } else if (cm->type == CastType::FilmLoop && !cm->filmLoop.frames.empty()) {
         int fidx = std::clamp(sp.filmLoopFrame, 0, int(cm->filmLoop.frames.size()) - 1);
         const ScoreFrame& flFrame = cm->filmLoop.frames[size_t(fidx)];
@@ -934,11 +1095,19 @@ void Stage::drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
         // The fill pattern stays in stage coordinates, including at the edges.
         const int flWidth = cm->filmLoop.right - cm->filmLoop.left;
         const int flHeight = cm->filmLoop.bottom - cm->filmLoop.top;
-        const bool resize = sp.stretch && flWidth > 0 && flHeight > 0 &&
-                            sp.width > 0 && sp.height > 0 &&
-                            (sp.width != flWidth || sp.height != flHeight);
+        const bool resize = resizeLoop(cm->filmLoop, sp);
         int dx = sp.locH + offsetX - flCenterX;
         int dy = sp.locV + offsetY - flCenterY;
+        // Scaled registration can place a bitmap sample one pixel past
+        // the film loop. Clip the destination, retaining the original
+        // source transform. A loop without a declared area inherits it.
+        if (flWidth > 0 && flHeight > 0) {
+            const auto bounds = loopBounds(cm->filmLoop, sp);
+            clip.left = std::max(clip.left, bounds.left + offsetX);
+            clip.top = std::max(clip.top, bounds.top + offsetY);
+            clip.right = std::min(clip.right, bounds.right + offsetX);
+            clip.bottom = std::min(clip.bottom, bounds.bottom + offsetY);
+        }
         for (int ch = 0; ch < 48; ++ch) {
             const ScoreSprite& sub = flFrame.channels[ch];
             if (sub.spriteType == 0 && sub.castId == 0) continue;
@@ -967,7 +1136,7 @@ void Stage::drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
             subSp.backColor = sub.backColor;
             subSp.lineSize = sub.lineSize;
             subSp.blend = sub.blend;
-            drawSprite(subSp, dx, dy, fieldTexts, depth + 1);
+            drawSprite(subSp, dx, dy, fieldTexts, depth + 1, clip);
         }
     }
 }
@@ -1025,7 +1194,7 @@ void Stage::render(const std::unordered_map<int, std::string>& fieldTexts, bool 
             cache_.hd = hd_;
             cache_.layers = ch;
         }
-        drawSprite(sprites_[ch], 0, 0, fieldTexts, 0);
+        drawSprite(sprites_[ch], 0, 0, fieldTexts, 0, {0, 0, width_, height_});
     }
 
     if (anyTrails) {

@@ -249,17 +249,27 @@ def save_trace(dest, trace, game_dir):
         output.write("\n")
 
 
-def interaction_routes():
-    """Read the fixed-seed routes. Each press must have an expected target."""
+def _routes(*, missions):
+    kind = "mission" if missions else "interaction"
     folder = ROOT / "tests" / "inputs"
-    routes = read_json(folder / "interaction-routes.json")
-    check(isinstance(routes, dict) and set(routes) == {d["slug"] for d in load_known_files()["disks"]},
-          "Expected one interaction route per disk")
-    for slug, route in routes.items():
-        error = f"Invalid interaction route for {slug}"
+    routes = read_json(folder / f"{kind}-routes.json")
+    slugs = {d["slug"] for d in load_known_files()["disks"]}
+    check(isinstance(routes, dict), f"Invalid {kind} routes")
+    if missions:
+        completed = [name.partition("-")[0] for name in routes if name.endswith(("-win", "-tour"))]
+        check(sorted(completed) == sorted(slugs), "Expected a win or tour for every disk")
+        folder /= "missions"
+    else:
+        check(set(routes) == slugs, "Expected one interaction route per disk")
+    for name, route in routes.items():
+        error = f"Invalid {kind} route for {name}"
         check(isinstance(route, dict) and set(route) == {"frames", "input", "checkpoints"}
               and integer(route["frames"], 1, MAX_STEPS) and isinstance(route["input"], str)
               and Path(route["input"]).name == route["input"] and route["input"].endswith(".json"), error)
+        slug, _, outcome = name.partition("-")
+        if missions:
+            check(slug in slugs and outcome in ("win", "tour", "retry", "loss", "move", "hits")
+                  and route["input"] == name + ".json", error)
         events = read_json(folder / route["input"])
         inputs_by_tick(events, route["frames"], {"width": 640, "height": 480})
         stops = route["checkpoints"]
@@ -271,18 +281,41 @@ def interaction_routes():
                   and integer(stop["tick"], previous + 1, route["frames"]), error)
             previous = stop["tick"]
             by_tick[previous] = stop
-        # Opening cards use self-contained clicks. Control presses must span
-        # separate steps and have a checked release, even with no visible change.
-        buttons = sorted((e["tick"], e["action"]) for e in events if e["action"] in ("down", "up"))
-        check(buttons and len(buttons) % 2 == 0, error)
-        for (start, down), (end, up) in zip(buttons[::2], buttons[1::2]):
-            hit = by_tick.get(start, {})
-            released = by_tick.get(end, {})
-            check(down == "down" and up == "up" and start < end
-                  and hit.get("mouse_down") is True and integer(hit.get("click_on"), 1, 48)
-                  and released.get("mouse_down") is False, error)
+        if missions:
+            # Press-free pointer paths are controls for the same route with firing enabled.
+            complete = outcome not in ("move", "hits")
+            check(events and previous == route["frames"] and stops[-1].get("quit") is complete
+                  and any("frame_crc32" in s for s in stops[:-1]), error)
+            check(all(a["tick"] <= b["tick"] for a, b in zip(events, events[1:])), error)
+        # A separate press stays down until the matching release, even when
+        # the script polls the button inside a loop. Atomic clicks are separate.
+        held = None
+        for event in events:
+            tick, action = event["tick"], event["action"]
+            expected = by_tick.get(tick, {})
+            if action == "down":
+                check(held is None and integer(expected.get("click_on"), 1, 48)
+                      and expected.get("mouse_down") is True, error)
+                held = tick
+            elif action == "up":
+                check(held is not None and tick > held and expected.get("mouse_down") is False, error)
+                held = None
+            elif action != "move":
+                check(held is None, error)
+        check(held is None and (any(e["action"] == "down" for e in events)
+                                or (missions and outcome == "move")), error)
         route["events"] = events
     return routes
+
+
+def interaction_routes():
+    """Read the fixed-seed routes. Each press must have an expected target."""
+    return _routes(missions=False)
+
+
+def mission_routes():
+    """Read the extended playthroughs, gallery tours and paired controls."""
+    return _routes(missions=True)
 
 
 def checkpoint_difference(trace, checkpoints):
@@ -295,27 +328,36 @@ def checkpoint_difference(trace, checkpoints):
     return None
 
 
-def sweep(runner, folder, static, frames, seed, trace_dir=None, *, advance_waits=False, interactions=False):
+def sweep(runner, folder, static, frames, seed, trace_dir=None, *, advance_waits=False,
+          interactions=False, missions=False):
     """Fail closed on missing disks, wrong build, fallback calls or incomplete coverage."""
     check(folder.is_dir(), "Sweep requires a directory")
-    check(not interactions or (not advance_waits and frames is None and seed == SEED),
-          "Interaction routes have fixed inputs, lengths and seed")
-    if not interactions and frames is None:
+    check(not (interactions and missions), "Choose one fixed route set")
+    fixed = interactions or missions
+    check(not fixed or (not advance_waits and frames is None and seed == SEED),
+          "Interaction and mission routes have fixed inputs, lengths and seed")
+    if not fixed and frames is None:
         frames = 120
-    routes = interaction_routes() if interactions else {}
+    catalog = {rec["slug"]: rec for rec in load_known_files()["disks"]}
+    if missions:
+        routes = mission_routes()
+    elif interactions:
+        routes = interaction_routes()
+    else:
+        routes = dict.fromkeys(catalog)
     verified = verify_disks(folder, require_all=True)
     check(verified["ok"], "Run id4_verify.py verify --require-all on the supplied folder first")
     paths = {f["disk"]: folder / f["path"] for f in verified["files"] if f["status"] == "verified"}
     results = []
-    for rec in load_known_files()["disks"]:
+    for name, route in routes.items():
+        rec = catalog[name.partition("-")[0] if missions else name]
         disk = paths[rec["disk"]]
-        route = routes.get(rec["slug"])
         trace = record(runner, disk, route["frames"] if route else frames,
                        route["events"] if route else [], seed, advance_waits=advance_waits)
         check(trace["sha1"] == rec["sha1"] and trace["mode"] == "dynamic",
               "Expected the dynamic runner and verified projector")
         if trace_dir:
-            save_trace(trace_dir / (rec["slug"] + ".id4trace"), trace, folder)
+            save_trace(trace_dir / (name + ".id4trace"), trace, folder)
         row = compare(static, disk, trace)
         if advance_waits:
             row["wait_clicks"] = [event["tick"] for event in trace["events"]]
@@ -331,7 +373,7 @@ def sweep(runner, folder, static, frames, seed, trace_dir=None, *, advance_waits
                          ("loop_limits", "unresolved_calls", "unknown_opcodes")))
         results.append(row)
     result = dict(ok=all(row["ok"] for row in results), disks=results, seed=seed, frames=frames)
-    if interactions:
+    if fixed:
         # These routes have different lengths. Keep frames as the per-disk
         # option and report the actual totals separately.
         result.update(total_steps=sum(row["frames"] for row in results),
@@ -361,6 +403,8 @@ def main():
                               help="Record a center click at each input wait and replay those exact clicks")
             mode.add_argument("--interactions", action="store_true",
                               help="Exercise each disk's controls with fixed routes and verify checkpoints")
+            mode.add_argument("--missions", action="store_true",
+                              help="Replay full missions, tours, retries and paired controls")
         if command != "compare":
             p.add_argument("--frames", type=int, default=120 if command == "record" else None)
             p.add_argument("--seed", type=int, default=SEED)
@@ -379,7 +423,7 @@ def main():
         else:
             static = Player(args.static, player.options)
             result = sweep(player, args.path, static, args.frames, args.seed, args.trace_dir,
-                           advance_waits=args.advance_waits, interactions=args.interactions)
+                           advance_waits=args.advance_waits, interactions=args.interactions, missions=args.missions)
         print(json.dumps(result))
         return 0 if result.get("ok", result.get("matched", True)) else 2
     except (OSError, ValueError) as error:

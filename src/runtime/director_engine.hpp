@@ -111,6 +111,8 @@ private:
     void dispatchEvent(const std::string& lowerEvent, int clickedChannel = 0);
     void runTimeoutScript();
     void pumpWaitTick(bool presentStage);
+    void renderStage(bool repeatedUpdate = false);
+    void pollMouseButton();
 
     const MovieData* movie_ = nullptr;
     Stage stage_;
@@ -122,6 +124,7 @@ private:
     std::unordered_map<uint64_t, StaticHandlerFn> staticHandlers_;
 
     int currentFrame_ = 1;
+    int renderedFrame_ = 0;
     bool frameJumped_ = false;
     bool paused_ = false;
     bool waitingForInput_ = false;
@@ -138,6 +141,7 @@ private:
     double clockMs_ = 0.0;
     double timerOriginMs_ = 0.0;
     double lastActivityMs_ = 0.0;
+    double timeoutOriginMs_ = 0.0;
     int timeoutLengthTicks_ = 10800; // Director default 3 minutes (180*60 ticks)
     std::string timeoutScript_;
     int floatPrecision_ = 4;

@@ -204,6 +204,8 @@ public final class PlayerTest implements PlayerSession.Listener {
     private boolean waiting, done;
     private String error;
     private int seq;
+    private String[] turns;
+    private int turnIndex;
 
     @Override public synchronized void frame(PlayerSession s, int[] rgb, boolean wait) {
         check(rgb.length == 640 * 480 * s.scale * s.scale, "dimensions");
@@ -211,6 +213,17 @@ public final class PlayerTest implements PlayerSession.Listener {
         System.arraycopy(rgb, 0, pixels, 0, rgb.length);
         waiting = wait;
         ++seq;
+        // Observe each orientation on the engine thread. A slower test
+        // thread could miss a view, or release the button one view too late.
+        if (turns != null && turnIndex < turns.length) {
+            try {
+                if (turns[turnIndex].equals(rgb(pixels, 1, 1, 639, 479))) {
+                    if (++turnIndex == turns.length) s.input(UP, 160, 390);
+                }
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
         notifyAll();
     }
 
@@ -292,6 +305,30 @@ public final class PlayerTest implements PlayerSession.Listener {
         await(last, "panel", Arrays.asList(args[8].split(",")), false, false);
     }
 
+    private void rotation(PlayerSession s, String[] args) throws Exception {
+        s.input(MOVE, 606, 179);
+        await(0, "menu", Collections.singletonList(args[3]), false, false);
+        int last = mark();
+        s.input(DOWN, 580, 263);
+        s.input(UP, 580, 263);
+        await(last, "viewer", Collections.singletonList(args[4]), false, false);
+        // Let the frame script remove the menu highlight before pressing,
+        // as in the reference. A down by itself leaves it on until release.
+        last = mark();
+        s.input(MOVE, 160, 390);
+        await(last, "over arrow", Collections.singletonList(args[5]), false, false);
+        synchronized (this) {
+            turns = new String[]{args[6], args[7]};
+            last = seq;
+        }
+        s.input(DOWN, 160, 390);
+        await(last, "held rotation", Collections.singletonList(args[7]), false, false);
+        synchronized (this) {
+            check(turnIndex == turns.length, "missed intermediate view");
+        }
+        await(mark(), "released rotation", Collections.singletonList(args[7]), false, false);
+    }
+
     private void nativeTest(String[] args) throws Exception {
         int number = Integer.parseInt(args[2]);
         boolean hd = args.length > 3 && args[3].equals("--hd");
@@ -306,6 +343,7 @@ public final class PlayerTest implements PlayerSession.Listener {
         thread.start();
         try {
             if (number == 5 && !hd) cockpit(s, args);
+            else if ((number == 8 || number == 9) && !hd) rotation(s, args);
             else if (number > 0) await(0, "first visible image", null, false, false);
             else {
                 thread.join(5000);

@@ -25,6 +25,8 @@ mkdir "$R/advanced"
 python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --trace-dir "$R/advanced" --frames 120 --advance-waits
 mkdir "$R/controls"
 python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --trace-dir "$R/controls" --interactions
+mkdir "$R/missions"
+python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --trace-dir "$R/missions" --missions
 ```
 
 By default a sweep sends no input. With `--advance-waits`, the interpreter records a center click just before the next step whenever a card is waiting. The compiled run replays that exact input list. Each disk's `wait_clicks` lists the event ticks. This lets the check reach more handlers without silently skipping input waits in the player.
@@ -37,6 +39,19 @@ With `--interactions`, each disk uses a [fixed route](../tests/inputs/interactio
 
 The per-disk `frames` counts vary in this mode, so the top-level `frames` is null. The top-level `total_steps`, `events` and `checkpoints` give the totals. For example, to investigate the first fighter independently, use `record "$D/alien_f.exe" "$R/alien.id4trace" --frames 149 --events tests/inputs/fighters-controls.json` with the runner from the first example. Disk 9 shares that event file but needs its own recording.
 
+Use `--missions` for the [longer routes](playthroughs.md). Each entry in [the manifest](../tests/inputs/mission-routes.json) names one event file under [missions](../tests/inputs/missions). One disk can have several entries. The result’s `disks` array has one row per route, identified by `disk` and `input`. The trace name uses the route, so separate controls for the same disk can share a new output directory. Use a fresh directory each time. Both fixed suites require the default seed and their own step counts. The four sweep modes are mutually exclusive.
+
+To isolate the two Disk 10 outcomes, run the following from the repository root with a private, empty `$R` directory.
+
+```sh
+for case in bomber-move bomber-hits; do
+  python3 tools/id4_replay.py --runner "$B/id4_headless" record "$D/bomber.exe" "$R/$case.id4trace" --frames 320 --events "tests/inputs/missions/$case.json"
+  python3 tools/id4_replay.py --runner "$B/id4_headless_static" compare "$D/bomber.exe" "$R/$case.id4trace"
+done
+```
+
+The two event files share the same four opening clicks and two pointer moves. Only the second file presses and releases over the aircraft. The recordings are expected to diverge from each other. Compare each against its own compiled run.
+
 ### Verified observations
 
 The [catalog](../data/known-files.json) binds each disk number and slug to its full input hashes. Linux x86-64 and Windows x64 compared interpreted and AOT runs using the same 11 inputs. Distinct handlers are counted once per disk in each sweep. Do not add the rows together for coverage.
@@ -46,14 +61,35 @@ The [catalog](../data/known-files.json) binds each disk number and slug to its f
 | Idle | 1,320 | 1,300 | 842 | 48 / 927 |
 | 13 recorded wait presses | 1,320 | 1,270 | 948 | 70 / 927 |
 | 61 events, 62 control checkpoints | 2,331 | 2,281 | 1,907 | 130 / 927 |
+| Eleven main mission routes | 11,337 | 11,226 | 7,159 | 538 / 927 |
+| All 15 mission routes, including retries and controls | 14,742 | 14,617 | 9,032 | Includes repeated disks |
 
-All compiled calls in these sweeps used translated handlers. Neither mode reported a loop-limit hit, unknown instruction or unresolved call. The [original-player observations](windows-reference.md) are a separate test. All 33 recordings were byte-identical across Linux x86-64, Windows x64 with MSVC and Windows x64 with MinGW-w64. The same comparison passed with `--hd` across all three builds. Separately, 20 full-size HD captures across the eleven disks matched in the Windows and Linux interpreters and in the Linux AOT player. Loading the full [private replacement pack](hd.md#make-a-private-replacement-pack) reproduced those 20 HD images in both the Windows and Linux AOT players.
+All compiled calls in these sweeps used translated handlers. Neither mode reported a loop-limit hit, unknown instruction or unresolved call. The [original-player observations](windows-reference.md) are a separate test. All 48 recordings across the four modes were byte-identical across Linux x86-64 and the MinGW-w64 Windows player. The 15 mission routes include multiple runs on Disks 1 and 10. The count of 538 distinct handlers uses just one complete route per disk.
+
+The two control protocols also replayed each mission in a separate interpreted session and compared the result in a compiled session. Both plain JSON and MCP checked 14,742 steps and 9,032 handler calls on each system. The recordings matched the corresponding CLI files. A failed load and a deliberate mouse-coordinate difference at tick 12 left the existing session unchanged.
+
+With `--hd`, both players on each system also reproduced the standard logical observations for all 15 mission routes. The [HD comparison](hd.md#full-mission-comparisons) separately covered 53 displayed images.
+
+#### Earlier short-route and HD checks
+
+For the three shorter sweeps, all 33 recordings were byte-identical across Linux x86-64, Windows x64 with MSVC and Windows x64 with MinGW-w64. The same comparison passed with `--hd` across all three builds. Separately, 20 full-size HD captures across the eleven disks matched in the Windows and Linux interpreters and in the Linux AOT player. Loading the full [private replacement pack](hd.md#make-a-private-replacement-pack) reproduced those 20 HD images in both the Windows and Linux AOT players.
 
 The cross-platform control check used 30 recordings. These cover 11 idle runs, five additional runs with recorded wait presses, the four 176-step Disk 5 variants and the ten other control routes. The Disk 5 cockpit recording already belongs to both sets. Each mode on each system compared all 4,779 steps through plain JSON and again through MCP. Each pass had 2,996 handler calls. These results held with both enhancements off and again with both on. In a separate live session a failed load and a comparison with a deliberate checksum difference at tick 165 left the held note and live tick intact.
 
 ### Regression hashes
 
-All 20 stored digests matched the previous receipts before the latest [renderer corrections](windows-reference.md#indexed-color-and-resizing). The seed, events and duration stayed unchanged. Of the 2,624 steps, 319 changed `frame_crc32` and 194 changed `different_pixels`. All other fields and thirteen complete recordings stayed identical.
+Four of the 20 stored digests changed relative to `1441c6f`. Only image checksums and counts of nonuniform pixels changed. The input file, seed, events, duration and non-image fields stayed the same.
+
+| Recording | Affected ticks | Independent check |
+| --- | --- | --- |
+| `supreme` | 14–120 | [Radar edge](windows-reference.md#oval-boundaries-and-film-loops) |
+| `science` | 2–120 | [Title enlargement](windows-reference.md#indexed-color-and-resizing) |
+| `warrior-advance` | 98–120 | [Small oval](windows-reference.md#oval-boundaries-and-film-loops) and the full image at mission tick 116 |
+| `prez` | 51, 53, 55, 57 | The [flashing indicator](playthroughs.md#what-the-original-players-showed) agrees with the original lit region at 7,698 ms. |
+
+#### Before the mission work
+
+All 20 stored digests matched the previous receipts before the [renderer corrections](windows-reference.md#indexed-color-and-resizing). The seed, events and duration stayed unchanged. Of the 2,624 steps, 319 changed `frame_crc32` and 194 changed `different_pixels`. All other fields and thirteen complete recordings stayed identical.
 
 | First changed tick | Baseline recording |
 | ---: | --- |
@@ -102,6 +138,7 @@ Set `--hd`, `--hd-textures`, `--hd-audio` or `--hd-pack PATH` on the command lin
 
 ```sh
 python3 tools/id4_replay.py --runner "$B/id4_headless" --hd sweep "$D" --static "$B/id4_headless_static" --interactions
+python3 tools/id4_replay.py --runner "$B/id4_headless" --hd sweep "$D" --static "$B/id4_headless_static" --missions
 python3 tools/id4_control.py --runner "$B/id4_headless" --hd --json-control
 ```
 
@@ -145,7 +182,7 @@ Send one JSON object per line. For example, in plain mode replace the path with 
 {"cmd":"step_frames","count":1}
 ```
 
-For a hold, send `down`, then `move` or `step_frames` as needed and finally `up`. Only one left button can be down. A handler that polls the button stays active during a hold. Reads and captures are available. Steps advance the headless clock and mixer without recursively running a score frame. Closing the pipe releases the hold. Atomic `click` and `double` supply both edges immediately.
+For a hold, send `down`, then `move` or `step_frames` as needed and finally `up`. Only one left button can be down. A polling loop can begin in the press handler or on a later score step. While it runs, reads and captures remain available. Each step advances the clock and mixer without recursively calling the frame script. The script can jump to a new score frame and show it before returning. For example, on Disks 8 and 9 the down arrow at (160, 390) turns the aircraft through eight views on ticks 148–155. Releasing the button lets the suspended script finish. Closing the pipe releases the hold. Atomic `click` and `double` supply both edges immediately.
 
 | Tool | Arguments | Behavior |
 | --- | --- | --- |
@@ -158,5 +195,7 @@ For a hold, send `down`, then `move` or `step_frames` as needed and finally `up`
 | `compare_trace` | `path`, `trace_path` | Fresh process, same report as CLI compare. Live input and state are unchanged. |
 
 MCP mode uses newline-delimited JSON-RPC with `initialize`, `ping`, `tools/list` and `tools/call`. Notifications have no reply. The text content and `structuredContent` carry the same value. Check `isError` first and then `matched`. A comparison difference is a successful measurement. EOF closes the session. The programs expose no network listener.
+
+To check the two Disk 10 controls through either interface, start a controller for each runner. On the interpreter, call `run_replay` with the path to `bomber.exe`, `frames` set to 320, the [move](../tests/inputs/missions/bomber-move.json) or [hits](../tests/inputs/missions/bomber-hits.json) array as `events`, and a new private `out_trace` filename ending in `.id4trace`. Use the default seed. Pass that same disk path and the saved `trace_path` to `compare_trace` on the compiled player. Expect 320 matched steps and 429 static calls for movement alone, or 437 with firing. If a live movie is open, `read_state` should return identical values before and after each call.
 
 For an MCP client, set the command to your Python executable and the argument array to `["/absolute/path/tools/id4_control.py","--mcp","--runner","/absolute/path/id4_headless"]`. Use `id4_headless.exe` on Windows. The controller uses local filesystem paths. Run it only with trusted local inputs.

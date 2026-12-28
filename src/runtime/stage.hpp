@@ -17,6 +17,7 @@ struct SpriteRect {
     int width() const { return right - left; }
     int height() const { return bottom - top; }
     bool empty() const { return right <= left || bottom <= top; }
+    bool contains(int x, int y) const { return x >= left && x < right && y >= top && y < bottom; }
 };
 
 struct RuntimeSprite {
@@ -57,12 +58,14 @@ public:
     RuntimeSprite& sprite(int ch);
     const RuntimeSprite& sprite(int ch) const;
     void setPuppet(int ch, bool enable);
+    void setSpriteLocation(int ch, int x, int y);
     SpriteRect spriteRect(int ch) const;
     void setSpriteRect(int ch, int left, int top, int right, int bottom);
 
     // Hit-testing & geometry
     int hitTest(int x, int y) const;
     bool pointInSprite(int ch, int x, int y) const;
+    bool rollOver(int ch, int x, int y) const;
     bool intersects(int chA, int chB) const;
     bool within(int chA, int chB) const;
 
@@ -86,12 +89,11 @@ public:
 private:
     void advanceFilmLoop(RuntimeSprite& sp) const;
     void drawSprite(const RuntimeSprite& sp, int offsetX, int offsetY,
-                    const std::unordered_map<int, std::string>& fieldTexts, int depth);
+                    const std::unordered_map<int, std::string>& fieldTexts, int depth, SpriteRect clip);
     void drawBitmap(const BitmapData& bm, const RuntimeSprite& sp, int dstX, int dstY,
-                    int dstW, int dstH, bool nested);
+                    int dstW, int dstH, bool nested, SpriteRect clip);
     void drawShape(const ShapeData& sh, const RuntimeSprite& sp, int dstX, int dstY, int dstW, int dstH);
-    void drawText(const CastMember& cm, const std::string& txt, const RuntimeSprite& sp,
-                  int dstX, int dstY, int dstW, int dstH);
+    void drawText(const std::string& txt, const RuntimeSprite& sp, int dstX, int dstY);
     void blendPixel(int x, int y, uint32_t srcRgb, uint8_t ink, uint8_t blendAmount, uint8_t alpha255 = 255);
 
     uint32_t composite(uint32_t dst, uint32_t srcRgb, uint8_t ink, uint8_t blend,
@@ -105,6 +107,7 @@ private:
     uint8_t stageColor_ = 255;
     int paletteId_ = -1;
     std::array<RuntimeSprite, 48> sprites_;
+    std::array<uint16_t, 48> scoreCast_{};
     struct LayerCache {
         int layers = -1; // negative without a prior update, zero without saved pixels
         int palette = -1;

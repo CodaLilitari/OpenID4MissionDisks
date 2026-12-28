@@ -103,3 +103,25 @@ The local Linux x64 interpreter exported 421 color textures and **191 sound slot
 | Median reduction in energy above 0.55 times the input sample rate | 41.6 dB against linear interpolation at the same 48 kHz output rate |
 
 The band comparisons use a Hann window. The high-band test measures resampling images. These are file and mixer measurements. Device playback, perceived loudness and the original Win16 audio output need separate listening checks.
+
+### Full mission comparisons
+
+With both enhancements enabled and no replacement pack, the interpreted and compiled players on Linux x86-64 and Windows x64 matched the original-size [mission traces](traces.md#verified-observations) through all 14,742 steps. Each session reported a 1280 × 960 display and 48 kHz output. All four runs agreed on the raw RGB bytes at 53 points across the 15 routes, covering 50 distinct images. The comparison measures consistency across players. Checking motion and sound on a device still requires playback.
+
+To check that the HD renderer actually drew finer detail, I sampled every fourth logical pixel horizontally and vertically, starting at the top left. At 45 of the 53 points, at least one sampled 2 × 2 block had different top-left and bottom-right colors. The other eight images may contain differences elsewhere.
+
+To repeat a picture check, send each [event](../tests/inputs/missions) before its numbered step. Call `capture_frame` after the chosen step and before sending the next input. Compare the decoded RGB bytes in row order. Use the same seed, inputs and pack settings each time. These are the sampled ticks for each [route](playthroughs.md#what-the-routes-exercise).
+
+| Disk | Main win or tour | Other routes |
+| ---: | --- | --- |
+| 1 | 102, 368, 1042 | Retry 1298 |
+| 2 | 97, 120, 670, 1507, 1692, 1696, 1712 | |
+| 3 | 116, 137, 881, 893 | |
+| 4 | 414, 629 | |
+| 5 | 168, 219, 300, 465, 466, 477, 498, 590 | |
+| 6 | 247, 1047 | |
+| 7 | 359, 1394 | |
+| 8 | 153, 155, 163, 194, 209 | |
+| 9 | 154, 155, 176, 191, 206 | |
+| 10 | 354, 1126, 1290, 1295, 1301 | Movement and firing each at 259, 264, 320. Retry 425. |
+| 11 | 940, 960 | |

@@ -1,6 +1,7 @@
 #include "director_engine.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -30,6 +31,7 @@ void DirectorEngine::reset(const MovieData* movie) {
     staticHandlers_.clear();
 
     currentFrame_ = 1;
+    renderedFrame_ = 0;
     frameJumped_ = false;
     paused_ = false;
     waitingForInput_ = false;
@@ -43,6 +45,7 @@ void DirectorEngine::reset(const MovieData* movie) {
     clockMs_ = 0.0;
     timerOriginMs_ = 0.0;
     lastActivityMs_ = 0.0;
+    timeoutOriginMs_ = 0.0;
     timeoutLengthTicks_ = 10800;
     timeoutScript_.clear();
     floatPrecision_ = 4;
@@ -95,7 +98,7 @@ void DirectorEngine::startMovie() {
             if (hi >= 0) callHandler(sid, hi, {});
         }
     }
-    stage_.render(fieldTexts_);
+    renderStage();
 }
 
 void DirectorEngine::enterCurrentScoreFrame(bool jumped) {
@@ -110,7 +113,7 @@ void DirectorEngine::enterCurrentScoreFrame(bool jumped) {
     // A Director 4 input wait holds this card until a fresh press. The score
     // retains its previous frame rate. Do not conflate this with Lingo pause.
     waitingForInput_ = sf.tempo == 128;
-    if (waitingForInput_) stage_.render(fieldTexts_);
+    if (waitingForInput_) renderStage();
 }
 
 void DirectorEngine::triggerScoreSounds(const ScoreFrame& sf, bool jumped) {
@@ -138,29 +141,31 @@ void DirectorEngine::triggerScoreSounds(const ScoreFrame& sf, bool jumped) {
 
 void DirectorEngine::stepFrame(double dtMs) {
     if (!movie_ || movie_->scoreFrames.empty() || quitRequested_) return;
+    // A held input can yield to the controller inside enterFrame or
+    // exitFrame. That observation belongs to the step we just entered.
+    ++totalFramesExecuted_;
     clockMs_ += dtMs;
     if (headless_) audio_.advanceHeadless(dtMs);
 
-    // Check timeout
+    // The movie can start a countdown with timeOutLapsed. Ordinary clicks
+    // during that countdown update lastClick without rearming the timeout.
     if (!timeoutScript_.empty() && timeoutLengthTicks_ > 0) {
-        int lapsedTicks = static_cast<int>((clockMs_ - lastActivityMs_) * 60.0 / 1000.0);
+        const double lapsedTicks = (clockMs_ - timeoutOriginMs_) * 60.0 / 1000.0;
         if (lapsedTicks >= timeoutLengthTicks_) {
-            lastActivityMs_ = clockMs_;
+            timeoutOriginMs_ = clockMs_;
             runTimeoutScript();
         }
     }
 
     if (waitingForInput_) {
         // Time, sound and timeouts continue. Do not re-enter the card or its scripts.
-        ++totalFramesExecuted_;
         return;
     }
 
     frameJumped_ = false;
     dispatchEvent("enterframe");
-    stage_.render(fieldTexts_);
+    renderStage();
     dispatchEvent("exitframe");
-    ++totalFramesExecuted_;
 
     if (quitRequested_) return;
 
@@ -180,18 +185,7 @@ void DirectorEngine::onMouseMove(int x, int y) {
     mouseX_ = std::clamp(x, 0, stage_.width() - 1);
     mouseY_ = std::clamp(y, 0, stage_.height() - 1);
     if (mouseDown_ && draggedChannel_ >= 1 && draggedChannel_ <= 48) {
-        RuntimeSprite& sp = stage_.sprite(draggedChannel_);
-        int nx = mouseX_ + dragOffX_;
-        int ny = mouseY_ + dragOffY_;
-        if (sp.constraint >= 1 && sp.constraint <= 48) {
-            SpriteRect cr = stage_.spriteRect(sp.constraint);
-            if (!cr.empty()) {
-                nx = std::clamp(nx, cr.left, cr.right);
-                ny = std::clamp(ny, cr.top, cr.bottom);
-            }
-        }
-        sp.locH = nx;
-        sp.locV = ny;
+        stage_.setSpriteLocation(draggedChannel_, mouseX_ + dragOffX_, mouseY_ + dragOffY_);
     }
 }
 
@@ -218,9 +212,17 @@ int DirectorEngine::mouseTarget() const {
     };
     int front = 0;
     for (int ch = 48; ch >= 1; --ch) {
-        if (!stage_.pointInSprite(ch, mouseX_, mouseY_)) continue;
-        if (!front) front = ch;
         const auto& sp = stage_.sprite(ch);
+        if (!sp.visible) continue;
+        if (stage_.pointInSprite(ch, mouseX_, mouseY_)) {
+            if (!front) front = ch;
+        } else if (sp.ink != 36 || !stage_.spriteRect(ch).contains(mouseX_, mouseY_)) {
+            continue;
+        }
+        // On Disk 2 an empty egg (background transparent) takes presses
+        // in the corners of its box. Once filled (matte), those same
+        // corners let the egg beneath take the press. Keep pixel coverage
+        // for rollOver, collisions and the fallback to visible scenery.
         if (sp.moveable || acceptsMouse(sp.scriptId) || acceptsMouse(sp.castId)) return ch;
     }
     return front;
@@ -247,7 +249,7 @@ void DirectorEngine::onMouseDown(int x, int y, bool doubleClick) {
         dragOffY_ = stage_.sprite(hit).locV - mouseY_;
     }
     dispatchEvent("mousedown", hit);
-    stage_.render(fieldTexts_);
+    renderStage();
 }
 
 void DirectorEngine::onMouseUp(int x, int y) {
@@ -265,7 +267,7 @@ void DirectorEngine::onMouseUp(int x, int y) {
     int hit = mouseTarget();
     if (hit == 0) hit = clickOn_;
     dispatchEvent("mouseup", hit);
-    stage_.render(fieldTexts_);
+    renderStage();
 }
 
 void DirectorEngine::dispatchEvent(const std::string& lowerEvent, int clickedChannel) {
@@ -330,6 +332,38 @@ void DirectorEngine::stepMouseWait() {
     ++totalFramesExecuted_;
 }
 
+void DirectorEngine::renderStage(bool repeatedUpdate) {
+    stage_.render(fieldTexts_, repeatedUpdate);
+    renderedFrame_ = currentFrame_;
+}
+
+// A frame script can poll the button and jump through several score frames
+// before it returns. Show each jump while the button is still down. Do not
+// dispatch enterFrame recursively or throttle explicit updateStage redraws.
+void DirectorEngine::pollMouseButton() {
+    const bool redraw = mouseDown_ && frameJumped_ && renderedFrame_ != currentFrame_;
+    if (redraw) renderStage();
+    if (headless_ && mouseDown_) {
+        if (mouseWaitCb_) {
+            mouseWaitCb_();
+            loopIterCount_ = 0;  // the client supplied another event or tick
+        } else {
+            mouseDown_ = false;  // atomic clicks have no subsequent input
+        }
+    } else if (redraw && pumpCb_) {
+        // The outer platform loop cannot pace the animation until this
+        // handler returns. Its idle pump services releases and cancellation.
+        const auto period = std::chrono::duration<double, std::milli>(framePeriodMs());
+        const auto due = std::chrono::steady_clock::now() + period;
+        pumpCb_(true);
+        while (mouseDown_ && !quitRequested_ && std::chrono::steady_clock::now() < due)
+            pumpCb_(false);
+        clockMs_ += period.count();
+    } else {
+        pumpWaitTick(false);
+    }
+}
+
 void DirectorEngine::pumpWaitTick(bool presentStage) {
     if (headless_) {
         clockMs_ += 1000.0 / 60.0;
@@ -357,7 +391,7 @@ bool DirectorEngine::shouldBreakLoop() {
 }
 
 void DirectorEngine::updateStageNow() {
-    stage_.render(fieldTexts_, true);
+    renderStage(true);
     pumpWaitTick(true);
 }
 
@@ -400,20 +434,12 @@ int DirectorEngine::resolveMarkerFrame(int offset) const {
     if (offset == 0) {
         return (idx >= 0) ? movie_->labels[size_t(idx)].first : 1;
     }
-    if (offset > 0) {
-        // Next marker strictly after currentFrame if idx is before currentFrame, or idx+offset
-        int targetIdx = idx + offset;
-        if (targetIdx >= 0 && targetIdx < int(movie_->labels.size())) {
-            return movie_->labels[size_t(targetIdx)].first;
-        }
-        return int(movie_->scoreFrames.size());
-    }
-    // offset < 0
-    int targetIdx = (idx >= 0 && movie_->labels[size_t(idx)].first == currentFrame_)
-                        ? (idx + offset)
-                        : (idx + offset + 1);
-    targetIdx = std::clamp(targetIdx, 0, int(movie_->labels.size()) - 1);
-    return movie_->labels[size_t(targetIdx)].first;
+    // The active label owns the whole section. On a page held a few
+    // frames past its label, #previous must leave that section.
+    const int64_t target = int64_t(idx) + offset;
+    if (target < 0) return movie_->labels.front().first;
+    if (size_t(target) >= movie_->labels.size()) return int(movie_->scoreFrames.size());
+    return movie_->labels[size_t(target)].first;
 }
 
 void DirectorEngine::goToFrame(int frameNum) {
@@ -475,18 +501,7 @@ LVal DirectorEngine::getTheBuiltin(const std::string& lowerName) {
     if (lowerName == "mouseh") return LVal::makeInt(mouseX_);
     if (lowerName == "mousev") return LVal::makeInt(mouseY_);
     if (lowerName == "mousedown" || lowerName == "stilldown") {
-        if (loopIterCount_ > 0 && headless_ && mouseDown_) {
-            // Only a separate down command has a future release. Atomic
-            // click/double commands supply both edges in the same call.
-            if (mouseWaitCb_) {
-                mouseWaitCb_();
-                loopIterCount_ = 0;  // the client supplied another event or tick
-            } else {
-                mouseDown_ = false;
-            }
-        } else if (loopIterCount_ > 0) {
-            pumpWaitTick(false);
-        }
+        if (loopIterCount_ > 0) pollMouseButton();
         return LVal::makeBool(mouseDown_);
     }
     if (lowerName == "doubleclick") return LVal::makeBool(doubleClick_);
@@ -545,7 +560,7 @@ LVal DirectorEngine::getTheEntity(int entityType, int entityField, const LVal& p
             case 26: return LVal::makeInt(audio_.soundLevel());
             case 27: return LVal::makeInt(stage_.stageColor());
             case 31: return LVal::makeInt(timeoutLengthTicks_);
-            case 32: return LVal::makeInt(static_cast<int32_t>((clockMs_ - lastActivityMs_) * 60.0 / 1000.0));
+            case 32: return LVal::makeInt(static_cast<int32_t>((clockMs_ - timeoutOriginMs_) * 60.0 / 1000.0));
             case 34: {
                 if (loopIterCount_ > 0) pumpWaitTick(false);
                 return LVal::makeInt(static_cast<int32_t>((clockMs_ - timerOriginMs_) * 60.0 / 1000.0));
@@ -587,8 +602,8 @@ void DirectorEngine::setTheEntity(int entityType, int entityField, const LVal& p
             case 8: sp.height = val.toInt(); sp.stretch = true; break;
             case 10: sp.ink = static_cast<uint8_t>(val.toInt() & 0x3F); break;
             case 12: sp.lineSize = static_cast<uint8_t>(val.toInt() & 0x0F); break;
-            case 13: sp.locH = val.toInt(); break;
-            case 14: sp.locV = val.toInt(); break;
+            case 13: stage_.setSpriteLocation(ch, val.toInt(), sp.locV); break;
+            case 14: stage_.setSpriteLocation(ch, sp.locH, val.toInt()); break;
             case 18: stage_.setPuppet(ch, val.toBool()); break;
             case 22: sp.stretch = val.toBool(); break;
             case 24: sp.trails = val.toBool(); break;
@@ -605,7 +620,7 @@ void DirectorEngine::setTheEntity(int entityType, int entityField, const LVal& p
             case 26: audio_.setSoundLevel(val.toInt()); break;
             case 27: stage_.setStageColor(static_cast<uint8_t>(val.toInt() & 0xFF)); break;
             case 31: timeoutLengthTicks_ = val.toInt(); break;
-            case 32: lastActivityMs_ = clockMs_ - (double(val.toInt()) * 1000.0 / 60.0); break;
+            case 32: timeoutOriginMs_ = clockMs_ - (double(val.toInt()) * 1000.0 / 60.0); break;
             default: break;
         }
     } else if (entityType == 9 || entityType == 11) {
@@ -742,7 +757,7 @@ LVal DirectorEngine::callExt(const std::string& name, const std::vector<LVal>& a
     }
     if (ln == "rollover") {
         if (args.empty()) return LVal::makeInt(stage_.hitTest(mouseX_, mouseY_));
-        return LVal::makeBool(stage_.pointInSprite(args[0].toInt(), mouseX_, mouseY_));
+        return LVal::makeBool(stage_.rollOver(args[0].toInt(), mouseX_, mouseY_));
     }
     if (ln == "spritebox") {
         if (args.size() >= 5) {

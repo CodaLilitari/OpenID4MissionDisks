@@ -122,11 +122,15 @@ def build_score_with_trailer(size: int = 36) -> bytes:
     return bytes(data)
 
 
-def build_polling_projector() -> bytes:
+def build_polling_projector(*, poll_in_frame: bool = False) -> bytes:
     # Read mouseDown (name 1), exit on false, otherwise jump back to the read.
     polling = b"\x5f\x01\x55\x04\x54\x04\x01"
-    return build_scripted_projector(
-        handlers=((b"mouseDown", polling), (b"mouseUp", b"\x01")), tempos=(10, 20, 30))
+    # A movie can also start polling on the next score step, long after
+    # the original input callback returned. Keep the name indices fixed.
+    handlers = [(b"mouseDown", b"\x01" if poll_in_frame else polling), (b"mouseUp", b"\x01")]
+    if poll_in_frame:
+        handlers.append((b"exitFrame", polling))
+    return build_scripted_projector(handlers=tuple(handlers), tempos=(10, 20, 30))
 
 
 class TestDirector4Parser(unittest.TestCase):

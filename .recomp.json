@@ -73,5 +73,5 @@
       "url": "https://github.com/CodaLilitari/OpenID4MissionDisks/blob/main/docs/mission-disks.md"
     }
   ],
-  "notes": "Bring your own Win16 projectors. Each of the eleven Mission Disks works independently. See data/known-files.json for full identification. Early preview with incomplete playthrough coverage."
+  "notes": "Bring your own Win16 projectors. Each of the eleven Mission Disks works independently. See data/known-files.json for full identification. Early preview. Local tests cover nine wins and two aircraft tours. Original-player comparisons and hardware checks remain in progress."
 }

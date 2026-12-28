@@ -66,7 +66,7 @@ make android BUILD_DIR="$B"
 "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$B/android/OpenID4MissionDisks.apk"
 ```
 
-The first target uses a Linux JVM with JNI checking and synthetic input. It needs no Android SDK. For a private run, repeat with `ID4_POWERDS_DIR=/path/to/POWERDS` in the environment. This checks the available catalog files, startup, shutdown and the Disk 5 route if present. The test uses the Linux build of the bridge. It cannot exercise the Android window or audio device.
+The first target uses a Linux JVM with JNI checking and synthetic input. It needs no Android SDK. For a private run, repeat with `ID4_POWERDS_DIR=/path/to/POWERDS` in the environment. This checks available catalog files, startup, shutdown and HD setup. With Disk 5 it also checks the cockpit. With Disks 8 and 9 it opens the viewer directly, holds the down arrow across two [observed orientations](playthroughs.md#what-the-original-players-showed) and checks that the last view remains on screen after release. The test uses the Linux build of the bridge. It cannot exercise the Android window or audio device.
 
 The second target uses the SDK and NDK directly. It builds the three shared libraries with [16 KB load alignment](https://developer.android.com/guide/practices/page-sizes), packages only the allowed files, then checks the signature, archive contents and ZIP alignment. The output is `$B/android/OpenID4MissionDisks.apk`. The external `local-debug.jks` is a **development key** with standard debug credentials. Keep it private and reuse that build directory for upgrades. A build signed with another key cannot replace this installation directly. Never publish this key or sign a release with it.
 

@@ -1,0 +1,12 @@
+[
+  {"tick": 10, "action": "click", "x": 320, "y": 240},
+  {"tick": 20, "action": "click", "x": 320, "y": 240},
+  {"tick": 30, "action": "click", "x": 320, "y": 240},
+  {"tick": 40, "action": "click", "x": 320, "y": 240},
+  {"tick": 260, "action": "move", "x": 399, "y": 85},
+  {"tick": 260, "action": "down", "x": 399, "y": 85},
+  {"tick": 263, "action": "up", "x": 399, "y": 85},
+  {"tick": 264, "action": "move", "x": 435, "y": 81},
+  {"tick": 264, "action": "down", "x": 435, "y": 81},
+  {"tick": 266, "action": "up", "x": 435, "y": 81}
+]

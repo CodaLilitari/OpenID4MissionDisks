@@ -90,7 +90,12 @@ class ControlTest(unittest.TestCase):
             self.assertEqual(json.loads(row["result"]["content"][0]["text"]), plain[i])
 
     def test_hold_and_release_through_both_protocols(self):
-        self.disk.write_bytes(build_polling_projector())
+        for poll_in_frame in (False, True):
+            with self.subTest(poll_in_frame=poll_in_frame):
+                self.check_hold(poll_in_frame)
+
+    def check_hold(self, poll_in_frame):
+        self.disk.write_bytes(build_polling_projector(poll_in_frame=poll_in_frame))
         requests = [
             {"cmd": "load_disk", "path": str(self.disk)},
             {"cmd": "send_input", "action": "down", "x": 10, "y": 20},
@@ -102,7 +107,11 @@ class ControlTest(unittest.TestCase):
         plain = self.run_lines("--json-control", requests)
         self.assertEqual([r["mouse_down"] for r in plain], [False, True, True, True, False, False])
         self.assertEqual((plain[3]["tick"], plain[3]["frame"], plain[3]["mouse_x"]), (40, 1, 90))
-        self.assertEqual((plain[5]["tick"], plain[5]["frame"], plain[5]["handlers"]), (41, 2, 3))
+        # Releasing a suspended exitFrame completes its original step.
+        self.assertEqual((plain[4]["tick"], plain[4]["frame"]), (40, 2 if poll_in_frame else 1))
+        self.assertEqual((plain[5]["tick"], plain[5]["frame"], plain[5]["handlers"]),
+                         (41, 3, 5) if poll_in_frame else (41, 2, 3))
+        self.assertTrue(all(r["loop_limits"] == 0 for r in plain))
         rpc = self.run_lines("--mcp", [
             dict(jsonrpc="2.0", id=i, method="tools/call",
                  params={"name": req["cmd"], "arguments": {k: v for k, v in req.items() if k != "cmd"}})

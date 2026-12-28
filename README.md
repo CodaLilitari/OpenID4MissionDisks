@@ -12,7 +12,7 @@ Play the eleven 1996 Trendmasters *Independence Day* Mission Disks on **Windows,
 
 [Release notes](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/tag/v0.3.0) · [SHA-256 checksums](https://github.com/CodaLilitari/OpenID4MissionDisks/releases/download/v0.3.0/SHA256SUMS) · [Screenshots](#screenshots)
 
-**Early preview.** All eleven disks have been exercised. Full playthroughs, some visual effects and physical Android devices still need testing.
+**Early preview.** These downloads are v0.3.0. The development branch adds [complete mission and tour replays](docs/playthroughs.md). Some visual effects, original-player comparisons and physical Android devices still need testing.
 
 ## First launch
 
@@ -52,13 +52,14 @@ The downloadable players interpret the movie’s Lingo bytecode. On Windows and 
 | Set up a library | Offline extraction of 1,392 bitmap slots and 191 recordings from the full set. [Recipe checks and storage](packs/README.md) |
 | Identify the installed files | 11 distinct executables verified against the [catalog](data/known-files.json) |
 | Translate the complete set | 696 scripts, 927 handlers and 25,462 instructions emitted |
-| Compare interpreted and compiled runs | All eleven disks match on Linux and Windows in the [idle, wait and control sweeps](docs/traces.md#verified-observations). The control routes exercise 130 of 927 handlers over 2,331 steps. |
+| Compare interpreted and compiled runs | The [four replay sweeps](docs/traces.md#verified-observations) compare all eleven disks on Linux and Windows. The eleven primary mission routes exercise 538 of 927 handlers over 11,337 steps. |
+| Play through the collection | [Nine victories and two aircraft tours](docs/playthroughs.md) reach the scripted exits. Additional routes check retries and separate aiming from firing. These tests require your own disks. |
 | Play on Android | [Import your own files](docs/android.md) and play with touch or an on-screen pointer. All eleven disks have displayed matching desktop and emulator samples in both picture modes. Physical devices still need testing. |
 | Enhance the picture and sound | [Optional HD mode](docs/hd.md) renders a 1280×960 picture from the original layers and processes all 191 sound slots at 48 kHz. Supports custom textures and sound packs. |
 | Test mouse input | [Fixed routes](tests/inputs/interaction-routes.json) check 62 landmarks, including press and release. Disk 5 also has [hold](tests/inputs/steve-hold.json) and [drag](tests/inputs/steve-drag.json) tests. |
-| Compare with the original player | [Windows GDI](docs/windows-reference.md) confirms 16 Disk 5 stage interiors and 51 successive panel samples. Across the other ten disks, 81 samples match the entire stage interior and five match a smaller region or color mask. Three beam images and the cleared image on Disk 10 also match between steps. |
+| Compare with the original player | The [mission tests](docs/playthroughs.md#original-player-evidence) compare 385 full stage interiors and 49 regions from original Windows runs. Separate [checks during input handling](docs/windows-reference.md) cover 51 successive Disk 5 panel images and the Disk 10 beam. |
 
-The [initial review](docs/review-2026-12-26.md) and [first comparison under Wine](docs/disk5-reference.md) explain the earlier baseline. See the [handoff](docs/handoff.md) and [roadmap](docs/roadmap.md) for remaining work, including full playthroughs, timing, audio, cursors and transitions.
+The [initial review](docs/review-2026-12-26.md) and [first comparison under Wine](docs/disk5-reference.md) explain the earlier baseline. See the [handoff](docs/handoff.md) and [roadmap](docs/roadmap.md) for remaining work, including additional original-player observations, timing, audio, cursors and transitions.
 
 ## Bring your own disks
 
@@ -134,9 +135,10 @@ make BUILD_DIR="$B" DISKS_DIR="$D" test-reference-static
 python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static"
 python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --advance-waits
 python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --interactions
+python3 tools/id4_replay.py --runner "$B/id4_headless" sweep "$D" --static "$B/id4_headless_static" --missions
 ```
 
-The first command uses synthetic movies. The second also checks local disks against recorded regression hashes. The sweeps compare all eleven movies step by step with no input, with recorded presses at waits and with fixed control routes. The last sweep also checks the expected result when both modes agree. [Replay instructions and the JSON/MCP interface](docs/traces.md) cover scripted input, private PNGs, first differences and coverage.
+The first command uses synthetic movies. The second also checks local disks against recorded regression hashes. The sweeps compare all eleven movies step by step with no input, presses at waits, short control routes and full playthroughs. Both fixed suites also check expected results independently of agreement between the two runners. [Replay instructions and the JSON/MCP interface](docs/traces.md) cover scripted input, private PNGs, first differences and coverage.
 
 ## Mission Disk catalog
 
